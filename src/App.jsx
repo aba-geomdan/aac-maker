@@ -6,7 +6,7 @@
  * 무단 복제·배포·재판매·온라인 게시를 엄격히 금지합니다.
  */
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import { Upload, X, Plus, Image as ImageIcon, Type, Settings2, Trash2, Copy, FileDown, History, ChevronDown, ChevronUp, Pencil, Search, Share2, FolderOpen, Lock, LogOut, UserPlus, Users, Shield, Eye, EyeOff, RotateCw, FlipHorizontal, GripVertical, Folder, FolderPlus, Edit3, HelpCircle, ArrowRight, Tag, RefreshCw, ArrowUpDown, Crop, Sparkles, Check, Menu, Volume2, VolumeX, Printer, Maximize2, ChevronLeft } from 'lucide-react';
+import { Upload, X, Plus, Image as ImageIcon, Type, Settings2, Trash2, Copy, FileDown, History, ChevronDown, ChevronUp, Pencil, Search, Share2, FolderOpen, Lock, LogOut, UserPlus, Users, Shield, Eye, EyeOff, RotateCw, FlipHorizontal, GripVertical, Folder, FolderPlus, Edit3, HelpCircle, ArrowRight, Tag, RefreshCw, ArrowUpDown, Crop, Sparkles, Check, Menu, Volume2, VolumeX, Printer, Maximize2, ChevronLeft, BookOpen } from 'lucide-react';
 
 /* ================================================================
    도메인 잠금 (지적재산 보호)
@@ -2530,7 +2530,7 @@ const CategoryManager = ({ categories, onUpdate, onClose }) => {
 // ─────────────────────────────────────────────────────────────
 const LibraryView = ({
   library, categories, libraryCatId, setLibraryCatId,
-  selected, setSelected, onAddToPrint, onAddImagesClick, onImportClick, onManageCategories, onDeleteCard, onDeleteSelected, onMoveSelected, onDiagnose, diagResult, cardSearch, setCardSearch,
+  selected, setSelected, onAddToPrint, onAddImagesClick, onImportClick, onChipImport, onManageCategories, onDeleteCard, onDeleteSelected, onMoveSelected, onDiagnose, diagResult, cardSearch, setCardSearch,
 }) => {
   // 탭 목록: 카테고리들 + 미분류
   const NONE = '__none__';
@@ -2627,6 +2627,12 @@ const LibraryView = ({
         >
           <FolderOpen className="w-3.5 h-3.5" /> 묶음 불러오기
         </button>
+        {onChipImport && <button
+          onClick={onChipImport}
+          className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-stone-200 hover:bg-stone-50 text-stone-700 text-xs font-bold rounded-lg transition"
+        >
+          <Upload className="w-3.5 h-3.5" /> 칩판 넣기
+        </button>}
         <span className="text-[11px] text-stone-400 ml-auto hidden sm:block">
           여기서 추가하면 이 카테고리에 저장돼요
         </span>
@@ -3429,49 +3435,44 @@ const TutorialOverlay = ({ onClose }) => {
   const [step, setStep] = useState(0);
   const steps = [
     {
-      icon: ImageIcon,
+      icon: Volume2,
       title: '환영합니다! 👋',
-      desc: '검단ABA AAC maker는 ABA 치료에 사용할 카드를 쉽게 만들 수 있는 도구예요. 그림과 글자가 들어간 카드를 PDF로 출력하면 됩니다.',
+      desc: '검단ABA AAC maker는 아이와 수업할 때 쓰는 "말하는 판"과, 인쇄해서 쓰는 PECS 카드를 만드는 곳이에요. 앱을 열면 말하는 판이 먼저 나와요.',
     },
     {
-      icon: Upload,
-      title: '1. 이미지 올리기',
-      desc: '메인 화면 위쪽 영역에 이미지를 끌어다 놓거나 클릭해서 선택하세요. 한 번에 여러 장 가능해요. 파일명이 자동으로 라벨이 됩니다.',
+      icon: Users,
+      title: '1. 아이 고르기',
+      desc: '말하는 판 첫 화면에서 수업할 아이를 고르면 그 아이가 자주 쓰는 판이 모여 있어요. "모든 아이"를 누르면 아이를 고르지 않고 바로 판을 쓸 수 있어요.',
     },
     {
-      icon: Type,
-      title: '2. 글자 입력',
-      desc: '각 카드 아래 입력칸에 글자를 입력하세요. 그림을 보면서 바로 옆에 글자를 쓸 수 있어 편해요.',
+      icon: Search,
+      title: '2. 판 고르기',
+      desc: '판 이름을 누르면 판 고르기 창이 열려요. 영역별로 보거나 이름으로 찾을 수 있어요. 자주 쓰는 판은 ☰ 메뉴의 ☆을 눌러 아이별로 모아 둬요.',
     },
     {
-      icon: Settings2,
-      title: '3. 카드 설정',
-      desc: '왼쪽 사이드바에서 카드 크기 (50/45/40/30mm), 글자 위치, 글씨체, 자르는 선 등을 조절할 수 있어요.',
+      icon: Volume2,
+      title: '3. 수업하기',
+      desc: '칸을 누르면 소리로 말해요. 정답이 있는 판은 "정답 연습"을 켜면 맞았는지 알려 주고 결과가 기록돼요. ⤢를 누르면 판을 크게 볼 수 있어요.',
     },
     {
-      icon: GripVertical,
-      title: '4. 카드 정리',
-      desc: '카드를 드래그해서 순서를 바꿀 수 있어요. 카드에 마우스를 올리면 회전(↻)/뒤집기 버튼도 나옵니다.',
+      icon: Sparkles,
+      title: '4. 수업 도구',
+      desc: '맨 위 "수업 도구" 탭을 누르면 시각 타이머, 토큰판, 먼저–다음, 색깔 피아노 같은 수업 도구가 열려요. 고른 아이에 맞춰 열려요.',
     },
     {
-      icon: Folder,
-      title: '5. 카테고리 (선택)',
-      desc: '"동물 / 음식 / 행동" 같은 카테고리를 만들고 카드를 분류할 수 있어요. 사이드바의 카테고리 버튼에서 관리합니다.',
+      icon: Pencil,
+      title: '5. 판 만들기 · 고치기',
+      desc: '☰ 메뉴에서 판 고치기, 칸 숨기기, 새 판을 쓸 수 있어요. 기본 판은 그대로 두고 복사해서 내 판으로 고쳐요. 그림 여러 개가 든 칩판은 카테고리 탭의 "칩판 넣기"로 잘라 넣어요.',
     },
     {
       icon: FileDown,
-      title: '6. PDF로 출력',
-      desc: '인쇄판에서 "인쇄 / PDF 저장" 버튼을 누르면 인쇄 대화상자가 열립니다. 인쇄 대상에서 "PDF로 저장"을 선택하면 끝! (미리 확인하려면 상단 "인쇄 미리보기" 탭)',
+      title: '6. PECS 카드 인쇄',
+      desc: '위쪽 "인쇄판" 탭에서 사진을 올리고 글자를 넣은 뒤 "인쇄 / PDF 저장"을 누르면 돼요. 카드 크기·글씨체·자르는 선은 인쇄판 왼쪽 설정에서 바꿔요.',
     },
     {
       icon: History,
-      title: '7. 이전 인쇄 묶음',
-      desc: '인쇄한 카드 묶음은 자동으로 사이드바 "이전 인쇄 묶음"에 저장돼요. 다음에 같은 묶음 다시 쓸 때 [추가] 버튼 한 번이면 됩니다.',
-    },
-    {
-      icon: Share2,
-      title: '8. 다른 선생님과 공유',
-      desc: '내 카드 묶음을 .json 파일로 내보내서 카톡으로 동료에게 보낼 수 있어요. 받은 분은 "묶음 불러오기" 버튼으로 추가하면 끝!',
+      title: '7. 인쇄 묶음 다시 쓰기 · 나누기',
+      desc: '인쇄한 카드 묶음은 자동으로 저장돼요. 인쇄판 위쪽 "묶음 불러오기"에서 다시 꺼내 쓰거나, 다른 선생님이 보낸 .json 파일을 넣을 수 있어요.',
     },
   ];
 
@@ -3643,7 +3644,7 @@ async function sharedMediaRemove(path) {
   } catch (e) { return false; }
 }
 const fmtSize = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
-// ── 색깔 피아노 (말하는 판 ☰ 메뉴에서만 열림) ──
+// ── 색깔 피아노 (말하는 판 🧰 수업 도구 안 탭에서 열림) ──
 const PIANO_NAMES = ['도', '레', '미', '파', '솔', '라', '시', '높은 도'];
 const PIANO_COLORS = ['#E53935', '#FB8C00', '#FDD835', '#43A047', '#1E88E5', '#283593', '#8E24AA', '#E53935'];
 const PIANO_FREQ = [261.63, 293.66, 329.63, 349.23, 392, 440, 493.88, 523.25];
@@ -3850,7 +3851,7 @@ function ToolsModal({ kidKey, kidName, boardItems, picSets = [], voiceCells, voi
       </label>
     </div>
   </div>);
-  const TABS = [['timer', '⏱️ 시각 타이머'], ['sched', '📋 오늘 일과표'], ['token', '⭐ 토큰판'], ['ft', '➡️ 먼저–다음'], ['choice', '🙋 강화제 고르기'], ['wheel', '🎡 돌림판'], ['mem', '🃏 같은 그림 찾기'], ['bubble', '🫧 눌러 보기'], ['mood', '😊 오늘 기분'], ['voice', '🎤 내 목소리'], ['rec', '📈 정답 연습 기록']];
+  const TABS = [['timer', '⏱️ 시각 타이머'], ['sched', '📋 오늘 일과표'], ['token', '⭐ 토큰판'], ['ft', '➡️ 먼저–다음'], ['choice', '🙋 강화제 고르기'], ['wheel', '🎡 돌림판'], ['mem', '🃏 같은 그림 찾기'], ['bubble', '🫧 눌러 보기'], ['piano', '🎹 색깔 피아노'], ['mood', '😊 오늘 기분'], ['voice', '🎤 내 목소리'], ['rec', '📈 정답 연습 기록']];
   const opt = (on) => ({ className: 'px-3 py-1.5 rounded-full border-2 text-sm bg-white', style: on ? { borderColor: BOARD_PINK, background: '#FCE9ED', fontWeight: 700 } : { borderColor: '#EADFD6' } });
   return (
     <div className="fixed inset-0 z-50 flex flex-col select-none" style={{ background: '#FFF8F1', color: '#2F2724' }} role="dialog" aria-label="수업 도구">
@@ -3871,6 +3872,7 @@ function ToolsModal({ kidKey, kidName, boardItems, picSets = [], voiceCells, voi
               {tab === 'ft' && <ToolFirstThen st={st} update={update} speak={speak} Picker={Picker} />}
               {tab === 'choice' && <ToolChoice st={st} update={update} speak={speak} opt={opt} Picker={Picker} />}
               {tab === 'bubble' && <ToolBubble />}
+              {tab === 'piano' && <PianoModal onClose={() => setTab('timer')} />}
               {tab === 'sched' && <ToolSchedule st={st} update={update} speak={speak} Picker={Picker} />}
               {tab === 'wheel' && <ToolWheel st={st} update={update} speak={speak} Picker={Picker} />}
               {tab === 'mem' && <ToolMemory st={st} update={update} speak={speak} opt={opt} Picker={Picker} />}
@@ -5141,7 +5143,7 @@ const BoardCardPicker = ({ library, categories, cell, onPick, onClear, onLabel, 
           </div>
         </div>
         <div className="p-5 overflow-auto grid grid-cols-4 sm:grid-cols-6 gap-2">
-          {shown.length === 0 && <p className="col-span-full text-center text-sm text-stone-400 py-8">그림이 없어요. 카테고리에 그림을 넣거나 '칩판 넣기'를 써 보세요.</p>}
+          {shown.length === 0 && <p className="col-span-full text-center text-sm text-stone-400 py-8">그림이 없어요. 카테고리 탭에서 그림을 넣거나 '칩판 넣기'를 써 보세요.</p>}
           {shown.map(c => (
             <button key={c.id} onClick={() => { onPick(c, touched ? label.trim() : null); onClose(); }}
               className="rounded-lg border border-stone-200 hover:border-stone-500 p-1 bg-white">
@@ -5370,7 +5372,7 @@ const NewBoardModal = ({ library, categories, setCategories, setLibrary, onCreat
               )}
             </div>
             <div className="px-5 py-2 overflow-auto flex-1">
-              {cats.length === 0 && <p className="text-sm text-stone-400 py-6 text-center">그림이 들어 있는 카테고리가 없어요. 먼저 '칩판 넣기'로 그림을 넣어 주세요.</p>}
+              {cats.length === 0 && <p className="text-sm text-stone-400 py-6 text-center">그림이 들어 있는 카테고리가 없어요. 먼저 카테고리 탭의 '칩판 넣기'로 그림을 넣어 주세요.</p>}
               {cats.map(c => (
                 <label key={c.id} className="flex items-center gap-2 py-2 border-b border-stone-100 text-sm">
                   <input type="checkbox" checked={checked.has(c.id)} onChange={() => toggle(c.id)} />
@@ -5409,7 +5411,7 @@ const newBoard = (name) => ({
 });
 
 // ----- 말하는 판 화면 -----
-const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCategories }) => {
+const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCategories, toolsReq = 0, onToolsClose }) => {
   const [boards, setBoards] = useState([]);
   const [builtins, setBuiltins] = useState([]); // 기본 판 (읽기 전용, hidden만 계정별). cells는 처음엔 null
   const [showBuiltinUpload, setShowBuiltinUpload] = useState(false);
@@ -5464,6 +5466,8 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   const [showPicker, setShowPicker] = useState(false); // 판 고르기 창
   const [pickQ, setPickQ] = useState('');
   const [pickArea, setPickArea] = useState(null);
+  const [pickGrp, setPickGrp] = useState(undefined); // 판 고르기: 열어 본 묶음 (undefined = 지금 판의 묶음)
+  const [pickVar, setPickVar] = useState(null); // 나의 하루: 여아/남아 · 그림/실사
   const [showPracSet, setShowPracSet] = useState(false); // 정답 연습 설정 창
   const [narrow, setNarrow] = useState(() => { try { return window.matchMedia('(max-width: 640px)').matches; } catch { return false; } });
   useEffect(() => {
@@ -5475,7 +5479,8 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   const [showVoice, setShowVoice] = useState(false); // 목소리 고르기 창
   const [showLibrary, setShowLibrary] = useState(false); // 자료실
   const [showPiano, setShowPiano] = useState(false); // 색깔 피아노
-  const [showTools, setShowTools] = useState(false); // 수업 도구
+  const [showTools, setShowTools] = useState(false); // 수업 도구 (맨 위 '수업 도구' 탭에서 연다)
+  useEffect(() => { if (toolsReq) { setMenuOpen(false); setShowTools(true); } }, [toolsReq]);
   const [voiceIdx, setVoiceIdx] = useState([]); // 내 목소리로 녹음한 낱말
   const voiceCache = useRef({});
   // 영상 소리 끄기 (이 기기에서 기억)
@@ -6466,7 +6471,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   const KID_COLORS = ['#5B8DEF', '#E58FA4', '#3D8B5A', '#E0A100', '#8E6BD1', '#E07A2E', '#2FA4A9', '#C25A86'];
   const boardThumb = (b) => b?.thumb || (b && !b.builtin ? (b.cells || []).map(c => (c.cardId ? cardMap[c.cardId]?.image : c.image)).find(Boolean) : '') || '';
   const kidFavs = (k) => (Array.isArray(k?.fav) ? k.fav : []).map(id => boards.find(b => b.id === id) || builtins.find(b => b.id === id && !b.unlisted)).filter(Boolean);
-  const openPicker = () => { setPickQ(''); setPickArea(null); setShowPicker(true); };
+  const openPicker = () => { setPickQ(''); setPickArea(null); setPickGrp(undefined); setPickVar(null); setShowPicker(true); };
   const renderHome = () => {
     if (homeStep === 'favs' && curKid) {
       const fb = kidFavs(curKid);
@@ -6475,6 +6480,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
           <div className="flex items-center gap-2">
             <button onClick={() => setHomeStep('kids')} className="flex items-center gap-1 text-sm font-bold text-stone-500 px-2 py-1.5 rounded-lg hover:bg-stone-100"><ChevronLeft className="w-4 h-4" /> 아이</button>
             <b className="text-xl text-stone-900 truncate">{curKid.name}</b>
+            <button onClick={removeKid} className="ml-auto flex-none flex items-center gap-1 text-xs text-stone-500 px-2 py-1.5 rounded-lg border border-stone-200 hover:bg-stone-50"><X className="w-3.5 h-3.5" /> 아이 빼기</button>
           </div>
           <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
             {fb.map(b => { const th = boardThumb(b); return (
@@ -6560,15 +6566,9 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
                 setMode('edit');
               }} className="w-full px-3 py-2 rounded-lg hover:bg-stone-50 flex items-center gap-2"><Pencil className="w-4 h-4" /> 판 고치기</button>}
               {board && <button onClick={() => setMode('hide')} className="w-full px-3 py-2 rounded-lg hover:bg-stone-50 flex items-center gap-2"><EyeOff className="w-4 h-4" /> 칸 숨기기</button>}
-              {board && <button onClick={doPrint} className="w-full px-3 py-2 rounded-lg hover:bg-stone-50 flex items-center gap-2"><Printer className="w-4 h-4" /> 인쇄</button>}
               <button onClick={() => setShowVoice(true)} className="w-full px-3 py-2 rounded-lg hover:bg-stone-50 flex items-center gap-2"><Volume2 className="w-4 h-4" /> 목소리</button>
               <div className="my-1 border-t border-stone-100" />
               <button onClick={addBoard} className="w-full px-3 py-2 rounded-lg hover:bg-stone-50 flex items-center gap-2"><Plus className="w-4 h-4" /> 새 판</button>
-              <button onClick={() => setShowImport(true)} className="w-full px-3 py-2 rounded-lg hover:bg-stone-50 flex items-center gap-2"><Upload className="w-4 h-4" /> 칩판 넣기</button>
-              <button onClick={() => setShowLibrary(true)} className="w-full px-3 py-2 rounded-lg hover:bg-stone-50 flex items-center gap-2"><FolderOpen className="w-4 h-4" /> 자료실</button>
-              <button onClick={() => setShowPiano(true)} className="w-full px-3 py-2 rounded-lg hover:bg-stone-50 flex items-center gap-2"><span className="w-4 text-center">🎹</span> 색깔 피아노</button>
-              <button onClick={() => setShowTools(true)} className="w-full px-3 py-2 rounded-lg hover:bg-stone-50 flex items-center gap-2"><span className="w-4 text-center">🧰</span> 수업 도구</button>
-              {kidId !== 'all' && <button onClick={removeKid} className="w-full px-3 py-2 rounded-lg hover:bg-stone-50 flex items-center gap-2 text-stone-500"><X className="w-4 h-4" /> 아이 빼기 ({kidName})</button>}
               {isAdmin && <div className="my-1 border-t border-stone-100" />}
               {isAdmin && <button onClick={() => setShowBuiltinUpload(true)} className="w-full px-3 py-2 rounded-lg hover:bg-stone-50 flex items-center gap-2" style={{ color: '#993556' }}><Shield className="w-4 h-4" /> 기본 판 올리기</button>}
             </div>
@@ -6718,7 +6718,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
         boardItems={(useCells || board?.cells || []).map((c, i) => { const v = cellView(c, i); return v.image && v.label ? { id: `b${board?.id}_${i}`, name: v.label, img: v.image } : null; }).filter(Boolean)}
         voiceCells={(useCells || board?.cells || []).map((c, i) => cellView(c, i)).filter(v => v.label && !v.hidden).map(v => ({ label: v.label, image: v.image })).filter((v, i, a) => a.findIndex(x => x.label === v.label) === i)}
         voiceIdx={voiceIdx} saveVoice={saveVoice} deleteVoice={deleteVoice}
-        onClose={() => setShowTools(false)} />}
+        onClose={() => { setShowTools(false); onToolsClose && onToolsClose(); }} />}
       {renderPracticeSettings()}
       {showPicker && (() => {
         const AREAS = [
@@ -6739,7 +6739,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
         const q = pickQ.trim();
         const close = () => setShowPicker(false);
         const choose = (id) => { setActiveId(id); setMode('use'); setHome(false); close(); };
-        const Card = ({ b }) => {
+        const Card = ({ b, label }) => {
           const th = b.thumb || (b.builtin ? '' : (b.cells || []).map((c, i) => (c.cardId ? cardMap[c.cardId]?.image : c.image)).find(Boolean));
           return (
             <button onClick={() => choose(b.id)} className="flex items-center gap-2 rounded-xl border-2 bg-white p-1.5 text-left min-w-0"
@@ -6747,7 +6747,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
               {th ? <img src={th} alt="" className="w-11 h-11 rounded-lg object-contain bg-white border border-stone-200 flex-none" draggable={false} />
                 : <span className="w-11 h-11 rounded-lg flex items-center justify-center flex-none border border-stone-200" style={{ background: '#FDEEF2', color: BOARD_PINK }}><FolderOpen className="w-5 h-5" /></span>}
               <span className="min-w-0">
-                <span className="block text-sm font-bold text-stone-800 leading-snug break-words">{b.name}</span>
+                <span className="block text-sm font-bold text-stone-800 leading-snug break-words">{label || b.name}</span>
                 {(b.ans || b.vid) && <span className="flex gap-1 mt-0.5 flex-wrap">
                   {b.ans && <span className="text-[11px] font-bold rounded-full px-1.5" style={{ background: '#E6F6EC', color: '#2E9E5B' }}>정답 연습</span>}
                   {b.vid && <span className="text-[11px] font-bold rounded-full px-1.5" style={{ background: '#E8F0FB', color: '#3D6FB6' }}>영상</span>}
@@ -6757,8 +6757,57 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
           );
         };
         const grid = (list) => <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>{list.map(b => <Card key={b.id} b={b} />)}</div>;
+        // 묶음 하나 = 카드 하나. 나의 하루 4가지(여아/남아 · 그림/실사)는 한 묶음으로 합침
+        const DAY = [['여아 그림', '나의 하루 · 여아 그림 (이어짐)'], ['여아 실사', '나의 하루 · 여아 실사 (이어짐)'], ['남아 그림', '나의 하루 · 남아 그림 (이어짐)'], ['남아 실사', '나의 하루 · 남아 실사 (이어짐)']];
+        const isDay = (g) => DAY.some(d => d[1] === g);
+        const unitOf = (g) => (isDay(g) ? '나의 하루' : g);
+        const unitName = (u) => u.replace(' (이어짐)', '');
+        const unitBoards = (u) => listed.filter(b => unitOf(b.group || '기본 판') === u);
+        const autoGrp = board && board.builtin ? unitOf(board.group || '기본 판') : null;
+        const curGrp = q ? null : (pickGrp === undefined ? (autoGrp && unitBoards(autoGrp).length > 1 ? autoGrp : null) : pickGrp);
+        const GroupCard = ({ u }) => {
+          const bs = unitBoards(u);
+          const th = (bs.find(b => b.thumb) || {}).thumb;
+          const here = board && board.builtin && unitOf(board.group || '기본 판') === u;
+          const sub = u === '나의 하루' ? `그림 4가지 · 판 ${bs.length / 4}개씩` : `판 ${bs.length}개`;
+          return (
+            <button onClick={() => setPickGrp(u)} className="flex items-center gap-2 rounded-xl border-2 bg-white p-1.5 text-left min-w-0"
+              style={here ? { borderColor: BOARD_PINK, background: '#FDEEF2' } : { borderColor: '#E7E1E3' }}>
+              <span className="relative w-11 h-11 flex-none">
+                <span className="absolute inset-0 translate-x-1 -translate-y-1 rounded-lg border border-stone-200 bg-stone-100" />
+                {th ? <img src={th} alt="" className="relative w-11 h-11 rounded-lg object-contain bg-white border border-stone-200" draggable={false} />
+                  : <span className="relative w-11 h-11 rounded-lg flex items-center justify-center border border-stone-200" style={{ background: '#FDEEF2', color: BOARD_PINK }}><FolderOpen className="w-5 h-5" /></span>}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-bold text-stone-800 leading-snug break-words">{unitName(u)}</span>
+                <span className="block text-[11px] text-stone-500">{sub}</span>
+              </span>
+              <ChevronDown className="w-4 h-4 -rotate-90 text-stone-400 flex-none" />
+            </button>
+          );
+        };
         let body;
-        if (q) {
+        if (curGrp) {
+          const bs = unitBoards(curGrp);
+          const backArea = areas.find(x => x.groups && x.groups.some(g => unitOf(g) === curGrp));
+          const day = curGrp === '나의 하루';
+          const curVar = pickVar || (day && board && isDay(board.group) ? board.group : DAY[0][1]);
+          const shown = day ? bs.filter(b => b.group === curVar) : bs;
+          body = (<>
+            <div className="flex items-center gap-2 mt-3">
+              <button onClick={() => { setPickGrp(null); if (backArea) setPickArea(backArea.k); }} className="flex items-center gap-1 text-sm font-bold text-stone-500 px-2 py-1.5 rounded-lg hover:bg-stone-100 flex-none"><ChevronLeft className="w-4 h-4" /> {backArea ? backArea.name : '묶음'}</button>
+              <b className="text-base text-stone-900 min-w-0 truncate">{unitName(curGrp)}</b>
+              <span className="text-xs text-stone-500 flex-none">판 {shown.length}개</span>
+            </div>
+            {day && <div className="flex gap-1.5 flex-wrap mt-2">{DAY.map(([l, g]) => (
+              <button key={g} onClick={() => setPickVar(g)} aria-pressed={g === curVar} className="rounded-full border-2 px-3 py-1 text-sm font-bold"
+                style={g === curVar ? { borderColor: BOARD_PINK, background: '#FDEEF2', color: '#2B2326' } : { borderColor: '#E7E1E3', background: '#fff', color: '#5B5054' }}>{l}</button>
+            ))}</div>}
+            <div className="mt-2.5">{day
+              ? <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>{shown.map(b => <Card key={b.id} b={b} label={(b.name || '').split(' · ').slice(0, -1).join(' · ') || b.name} />)}</div>
+              : grid(shown)}</div>
+          </>);
+        } else if (q) {
           const hits = [...boards, ...listed].filter(b => (b.name || '').includes(q) || (b.group || '').includes(q));
           body = hits.length ? (<><h4 className="text-xs font-bold text-stone-500 mt-3 mb-1.5">‘{q}’ 찾은 판 {hits.length}개</h4>{grid(hits)}</>) : <p className="text-sm text-stone-400 py-6 text-center">‘{q}’이(가) 들어간 판이 없어요.</p>;
         } else {
@@ -6780,7 +6829,12 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
               {boards.some(b => !(b.group || '').trim()) && (<><h4 className="text-xs font-bold text-stone-500 mt-2 mb-1.5">내 판</h4>{grid(boards.filter(b => !(b.group || '').trim()))}</>)}
               {myGroups.map(g => <div key={g}><h4 className="text-xs font-bold text-stone-500 mt-3 mb-1.5">{g}</h4>{grid(boards.filter(b => (b.group || '').trim() === g))}</div>)}
             </>)}
-            {a && a.groups && a.groups.map(g => { const bs = listed.filter(b => (b.group || '기본 판') === g); return bs.length ? <div key={g}><h4 className="text-xs font-bold text-stone-500 mt-3 mb-1.5">{g} · {bs.length}</h4>{grid(bs)}</div> : null; })}
+            {a && a.groups && (() => {
+              const units = [...new Set(a.groups.map(unitOf))].filter(u => unitBoards(u).length);
+              return <div className="grid gap-2 mt-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
+                {units.map(u => { const bs = unitBoards(u); return bs.length === 1 ? <Card key={u} b={bs[0]} /> : <GroupCard key={u} u={u} />; })}
+              </div>;
+            })()}
           </>);
         }
         return (
@@ -6919,6 +6973,10 @@ export default function App() {
   const [cardSearch, setCardSearch] = useState(''); // 카드 검색어 (라벨로)
   const [sortMode, setSortMode] = useState('default'); // 'default' | 'label' | 'category' | 'shortest' | 'longest'
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false); // 모바일 사이드바 토글
+  const [showChipImport, setShowChipImport] = useState(false);
+  const [showFiles, setShowFiles] = useState(false);
+  const [toolsReq, setToolsReq] = useState(0); // 맨 위 '수업 도구' 탭을 누른 횟수 — 말하는 판이 보고 수업 도구를 연다
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [editingImageCard, setEditingImageCard] = useState(null); // 이미지 편집 중인 카드
   const [settingsTab, setSettingsTab] = useState('card'); // 'card' | 'print' - 사이드바 탭
 
@@ -6926,7 +6984,7 @@ export default function App() {
   const [showBulkEditor, setShowBulkEditor] = useState(false);
 
   // ───── 라이브러리(영구 보관) 상태 ─────
-  const [viewMode, setViewMode] = useState('print'); // 'print'(인쇄판) | 'library'(라이브러리)
+  const [viewMode, setViewMode] = useState('board'); // 'board'(말하는 판 · 처음 열면 여기) | 'print'(인쇄판) | 'library'(카테고리)
   const [library, setLibrary] = useState({}); // { [categoryId or '__none__']: cards[] }
   const libraryLoadedRef = useRef(false); // 로드 완료 전 저장 금지 (덮어쓰기 방지)
   const [libraryCatId, setLibraryCatId] = useState(null); // 라이브러리에서 보고 있는 카테고리 (null=미분류)
@@ -7113,7 +7171,7 @@ export default function App() {
           devWarn('자동 저장 재시도도 실패:', e2);
           if (!draftQuotaWarnedRef.current) {
             draftQuotaWarnedRef.current = true;
-            safeAlert('⚠️ 자동 저장 실패\n브라우저 저장 공간이 부족합니다.\n사이드바 "현재 카드 내보내기"로 .json 파일 백업을 권장합니다.');
+            safeAlert('⚠️ 자동 저장 실패\n브라우저 저장 공간이 부족합니다.\n인쇄판 왼쪽 칸의 "현재 카드 내보내기"로 .json 파일 백업을 권장합니다.');
           }
         }
       }
@@ -8232,6 +8290,8 @@ export default function App() {
       )}
 
 
+      {showFiles && <LibraryModal isAdmin={isAdmin} onClose={() => setShowFiles(false)} />}
+      {showChipImport && <ChipImportModal categories={categories} setCategories={setCategories} setLibrary={setLibrary} onClose={() => setShowChipImport(false)} />}
       {/* 묶음 불러오기 모달 (자동 저장 + 외부 파일) */}
       {showBundleLoader && (() => {
         const visibleHistory = currentUser?.role === 'admin'
@@ -8521,7 +8581,7 @@ export default function App() {
                     <div className="mt-6 bg-stone-50 rounded-lg p-3">
                       <p className="text-[11px] font-bold text-stone-700 mb-1">📤 파일 만들기</p>
                       <p className="text-[10px] text-stone-600 leading-relaxed">
-                        저장된 묶음에서 <Share2 className="w-3 h-3 inline mx-0.5" /> 아이콘을 누르거나, 사이드바 "현재 카드 내보내기"를 눌러서 .json 파일로 저장할 수 있어요.
+                        저장된 묶음에서 <Share2 className="w-3 h-3 inline mx-0.5" /> 아이콘을 누르거나, 인쇄판 왼쪽 칸의 "현재 카드 내보내기"를 눌러서 .json 파일로 저장할 수 있어요.
                       </p>
                     </div>
                   </div>
@@ -8551,14 +8611,14 @@ export default function App() {
         <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 sm:py-4 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-shrink">
             {/* 모바일 햄버거 버튼 */}
-            <button
+            {viewMode !== 'board' && <button
               onClick={() => setMobileSidebarOpen(true)}
               className="md:hidden p-2 hover:bg-stone-100 rounded-md transition flex-shrink-0"
               title="메뉴"
               aria-label="메뉴 열기"
             >
               <Menu className="w-5 h-5 text-stone-700" />
-            </button>
+            </button>}
             <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-white border border-stone-200 flex items-center justify-center shadow-sm overflow-hidden p-1 flex-shrink-0">
               <img src={LOGO_DATA_URL} alt="검단ABA" className="w-full h-full object-contain" />
             </div>
@@ -8582,6 +8642,7 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1 sm:gap-2 flex-shrink-0 flex-nowrap">
+            {viewMode !== 'board' && <>
             <div className="hidden md:flex items-center bg-stone-100 rounded-lg p-0.5">
               <button
                 onClick={() => setView('edit')}
@@ -8617,6 +8678,15 @@ export default function App() {
                 </span>
               )}
             </button>
+            <button
+              onClick={() => setShowFiles(true)}
+              className="flex items-center gap-1.5 px-2 sm:px-3 py-2 bg-white hover:bg-stone-50 border border-stone-200 text-stone-700 text-xs font-semibold rounded-lg shadow-sm transition"
+              title="센터 자료실 (평가지·안내문)"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">자료실</span>
+            </button>
+            </>}
             <input
               ref={importFileRef}
               type="file"
@@ -8687,7 +8757,7 @@ export default function App() {
 
         {/* 왼쪽 설정 패널 - 데스크탑에선 sticky 사이드바, 모바일에선 슬라이드 패널 */}
         <aside className={`no-print col-span-12 md:col-span-3 space-y-4 ${
-          mobileSidebarOpen
+          viewMode === 'board' ? 'hidden' : mobileSidebarOpen
             ? 'fixed inset-y-0 left-0 z-50 w-[85%] max-w-sm bg-stone-50 overflow-y-auto p-4 shadow-2xl md:static md:p-0 md:bg-transparent md:shadow-none md:overflow-visible'
             : 'hidden md:block'
         }`}>
@@ -9193,9 +9263,25 @@ export default function App() {
         </aside>
 
         {/* 메인 영역 */}
-        <main className="col-span-12 md:col-span-9">
-          {/* 인쇄판 ⇄ 라이브러리 전환 토글 */}
+        <main className={viewMode === 'board' ? 'col-span-12' : 'col-span-12 md:col-span-9'}>
+          {/* 말하는 판 ⇄ 인쇄판 ⇄ 카테고리 전환 토글 */}
           <div className="no-print flex items-center gap-1 bg-stone-100 rounded-xl p-1 mb-4">
+            <button
+              onClick={() => setViewMode('board')}
+              className={`flex-1 px-3 py-2 rounded-lg text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5 ${
+                viewMode === 'board' && !toolsOpen ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-500 hover:text-stone-700'
+              }`}
+            >
+              <Volume2 className="w-4 h-4" /> 말하는 판
+            </button>
+            <button
+              onClick={() => { setViewMode('board'); setToolsOpen(true); setToolsReq(n => n + 1); }}
+              className={`flex-1 px-3 py-2 rounded-lg text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5 ${
+                toolsOpen ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-500 hover:text-stone-700'
+              }`}
+            >
+              <span aria-hidden="true">🧰</span> 수업 도구
+            </button>
             <button
               onClick={() => setViewMode('print')}
               className={`flex-1 px-3 py-2 rounded-lg text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5 ${
@@ -9213,18 +9299,12 @@ export default function App() {
             >
               <Folder className="w-4 h-4" /> 카테고리
             </button>
-            <button
-              onClick={() => setViewMode('board')}
-              className={`flex-1 px-3 py-2 rounded-lg text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5 ${
-                viewMode === 'board' ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-500 hover:text-stone-700'
-              }`}
-            >
-              <Volume2 className="w-4 h-4" /> 말하는 판
-            </button>
           </div>
 
           {viewMode === 'board' ? (
             <SpeakingBoardView
+              toolsReq={toolsReq}
+              onToolsClose={() => setToolsOpen(false)}
               currentUser={currentUser}
               library={library}
               setLibrary={setLibrary}
@@ -9258,6 +9338,7 @@ export default function App() {
               onAddToPrint={addSelectedToPrint}
               onAddImagesClick={() => libraryImageInputRef.current?.click()}
               onImportClick={handleLibraryImportClick}
+              onChipImport={() => setShowChipImport(true)}
               onManageCategories={() => setShowCategoryManager(true)}
               onDiagnose={diagnoseLibrary}
               diagResult={diagResult}
