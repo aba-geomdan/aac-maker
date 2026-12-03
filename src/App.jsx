@@ -3605,7 +3605,7 @@ async function sharedMediaUpload(path, file) {
   } catch (e) { devWarn('기본 판 영상 올리기 실패:', e); return false; }
 }
 const _sharedMediaCache = new Map();
-async function sharedMediaSign(paths) {
+async function sharedMediaSign(paths, ttl = SHARED_MEDIA_TTL) {
   const now = Date.now(), out = {}, need = [];
   for (const p of [...new Set((paths || []).filter(Boolean))]) {
     const hit = _sharedMediaCache.get(p);
@@ -3615,7 +3615,7 @@ async function sharedMediaSign(paths) {
   try {
     const headers = await authHeaders();
     const r = await fetch(`${SUPABASE_URL}/storage/v1/object/sign/${SHARED_MEDIA_BUCKET}`, {
-      method: 'POST', headers, body: JSON.stringify({ expiresIn: SHARED_MEDIA_TTL, paths: need }),
+      method: 'POST', headers, body: JSON.stringify({ expiresIn: ttl, paths: need }),
     });
     if (!r.ok) return out;
     const list = await r.json();
@@ -3624,11 +3624,43 @@ async function sharedMediaSign(paths) {
       if (o && o.path && rel) {
         const url = /^https?:/.test(rel) ? rel : `${SUPABASE_URL}/storage/v1${rel.startsWith('/') ? '' : '/'}${rel}`;
         out[o.path] = url;
-        _sharedMediaCache.set(o.path, { url, exp: now + (SHARED_MEDIA_TTL - 300) * 1000 });
+        _sharedMediaCache.set(o.path, { url, exp: now + (ttl - 300) * 1000 });
       }
     });
   } catch (e) { devWarn('기본 판 영상 주소 받기 실패:', e); }
   return out;
+}
+
+// ----- 기본 판 그림: 판 안에 그림을 통째로 넣지 않고 같은 저장 공간(builtin/img/)에 따로 둠 -----
+//   판에는 'shimg:경로'만 적어 두고, 판을 열 때 볼 수 있는 주소로 바꿈 (하루 넘게 열어 둬도 되게 7일짜리 주소)
+const SHIMG = 'shimg:';
+const SHARED_IMG_TTL = 7 * 24 * 3600;
+const walkStrings = (o, fn) => {
+  if (Array.isArray(o)) { o.forEach((v, i) => { if (typeof v === 'string') { const r = fn(v); if (r !== undefined) o[i] = r; } else walkStrings(v, fn); }); }
+  else if (o && typeof o === 'object') { Object.keys(o).forEach(k => { const v = o[k]; if (typeof v === 'string') { const r = fn(v); if (r !== undefined) o[k] = r; } else walkStrings(v, fn); }); }
+};
+async function resolveSharedImages(o) {
+  if (!o) return o;
+  const paths = new Set();
+  walkStrings(o, v => { if (v.startsWith(SHIMG)) paths.add(v.slice(SHIMG.length)); return undefined; });
+  if (!paths.size) return o;
+  const all = [...paths], urls = {};
+  for (let i = 0; i < all.length; i += 200) Object.assign(urls, await sharedMediaSign(all.slice(i, i + 200), SHARED_IMG_TTL));
+  walkStrings(o, v => (v.startsWith(SHIMG) ? (urls[v.slice(SHIMG.length)] || '') : undefined));
+  return o;
+}
+async function sha1Hex(str) {
+  const buf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(str));
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+function dataUrlToBlob(u) {
+  const m = /^data:([^;,]+)?(;base64)?,(.*)$/s.exec(u || '');
+  if (!m) return null;
+  const type = m[1] || 'image/jpeg';
+  if (!m[2]) return new Blob([decodeURIComponent(m[3])], { type });
+  const bin = atob(m[3]); const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new Blob([arr], { type });
 }
 
 // ----- 자료실: 평가지·안내문 PDF (로그인한 선생님은 열기만, 올리기·지우기는 관리자만) -----
@@ -3807,7 +3839,7 @@ function ToolsModal({ kidKey, kidName, boardItems, picSets = [], voiceCells, voi
     if (!picSrc || srcItems[picSrc]) return;
     (async () => {
       let cells = [];
-      try { const r = await sharedGet(SHARED_BOARD_KEY(picSrc)); const o = r?.value ? JSON.parse(r.value) : null; cells = (o?.cells || []).filter(c => c && c.label && c.image); } catch {}
+      try { const r = await sharedGet(SHARED_BOARD_KEY(picSrc)); const o = r?.value ? await resolveSharedImages(JSON.parse(r.value)) : null; cells = (o?.cells || []).filter(c => c && c.label && c.image); } catch {}
       setSrcItems(prev => ({ ...prev, [picSrc]: cells.map((c, i) => ({ id: `d_${picSrc}_${i}`, name: c.label, img: c.image })) }));
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -4455,6 +4487,51 @@ const BuiltinUploadModal = ({ count, onDone, onClose }) => {
       return;
     }
     vidJobs.forEach(j => { j.pg.sharedVideo = j.path; delete j.pg.videoFile; });
+    // unlisted: 목록에는 안 보이고 다른 판의 '답 칸 그림'으로만 쓰는 판
+    setBusy('판 그림 만드는 중…');
+    const byId = Object.fromEntries(list.map(b => [b.id, b]));
+    const firstImg = (b) => {
+      if (b.kind === 'story') { const pg = (b.pages || []).find(x => x && x.image && /^data:image/.test(x.image)); if (pg) return pg.image; }
+      for (const c of (b.cells || [])) {
+        if (c && c.image && /^data:image/.test(c.image)) return c.image;
+        if (c && c.ref) { const [rid, ri] = String(c.ref).split('#'); const rc = byId[rid]?.cells?.[parseInt(ri, 10)]; if (rc && rc.image) return rc.image; }
+      }
+      return '';
+    };
+    const thumbs = {};
+    for (const b of list) { if (!b.unlisted) thumbs[b.id] = await makeThumb(firstImg(b)); }
+    // 판 그림은 저장 공간에 따로 올리고 판에는 경로만 (같은 그림은 한 번만 올림, 이미 올라간 그림은 건너뜀)
+    const imgJobs = new Map(); // dataURL → path
+    for (const b of list) walkStrings(b, v => { if (/^data:image\//.test(v) && !imgJobs.has(v)) imgJobs.set(v, null); return undefined; });
+    if (imgJobs.size) {
+      setBusy(`그림 ${imgJobs.size}장 확인하는 중…`);
+      const all = [...imgJobs.keys()];
+      for (const u of all) { const ext = /^data:image\/png/.test(u) ? 'png' : 'jpg'; imgJobs.set(u, `builtin/img/${await sha1Hex(u)}.${ext}`); }
+      const have = {};
+      const paths = [...new Set(imgJobs.values())];
+      for (let i = 0; i < paths.length; i += 200) Object.assign(have, await sharedMediaSign(paths.slice(i, i + 200), 60));
+      const todo = all.filter(u => !have[imgJobs.get(u)]);
+      let done = 0, imgFail = 0;
+      const bad = new Set();
+      const worker = async () => {
+        while (todo.length) {
+          const u = todo.shift();
+          const blob = dataUrlToBlob(u);
+          const ok = blob ? await sharedMediaUpload(imgJobs.get(u), new File([blob], 'img', { type: blob.type })) : false;
+          if (!ok) { imgFail++; bad.add(u); }
+          done++;
+          if (done % 10 === 0) setBusy(`그림 ${done}/${done + todo.length}장 올리는 중`);
+        }
+      };
+      await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+      if (imgFail && imgFail === done) {
+        setBusy('');
+        safeAlert('그림을 올리지 못했어요.\n저장 공간이 그림을 받도록 하는 SQL을 먼저 실행했는지 확인해 주세요. 이 화면을 캡처해서 Claude에게 보여 주세요.');
+        return;
+      }
+      // 올라간 그림만 경로로 바꿈 (못 올라간 그림은 판 안에 그대로 둠)
+      for (const b of list) walkStrings(b, v => (imgJobs.has(v) && !bad.has(v) ? SHIMG + imgJobs.get(v) : undefined));
+    }
     setBusy('올리는 중…');
     let fail = 0;
     for (let i = 0; i < list.length; i++) {
@@ -4473,19 +4550,6 @@ const BuiltinUploadModal = ({ count, onDone, onClose }) => {
       safeAlert('올리지 못했어요.\nSupabase에 aac_shared 표를 만드는 SQL을 먼저 실행했는지, 관리자 계정으로 로그인했는지 확인해 주세요.');
       return;
     }
-    // unlisted: 목록에는 안 보이고 다른 판의 '답 칸 그림'으로만 쓰는 판
-    setBusy('판 그림 만드는 중…');
-    const byId = Object.fromEntries(list.map(b => [b.id, b]));
-    const firstImg = (b) => {
-      if (b.kind === 'story') { const pg = (b.pages || []).find(x => x && x.image && /^data:image/.test(x.image)); if (pg) return pg.image; }
-      for (const c of (b.cells || [])) {
-        if (c && c.image && /^data:image/.test(c.image)) return c.image;
-        if (c && c.ref) { const [rid, ri] = String(c.ref).split('#'); const rc = byId[rid]?.cells?.[parseInt(ri, 10)]; if (rc && rc.image) return rc.image; }
-      }
-      return '';
-    };
-    const thumbs = {};
-    for (const b of list) { if (!b.unlisted) thumbs[b.id] = await makeThumb(firstImg(b)); }
     const index = list.map(b => ({ id: b.id, name: b.name, group: b.group || '기본 판', cols: b.cols || 4, count: b.cells.length, ...(b.kind === 'story' ? { kind: 'story' } : {}), ...(b.unlisted ? { unlisted: true } : {}),
       ...(thumbs[b.id] ? { thumb: thumbs[b.id] } : {}),
       ...((b.pages || []).some(pg => Array.isArray(pg?.answer) && pg.answer.length) ? { ans: true } : {}),
@@ -5433,8 +5497,10 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     builtinLoading.current[id] = true;
     const r = await sharedGet(SHARED_BOARD_KEY(id));
     let cells = null, extra = {};
+    let parsed = null;
+    try { parsed = r.value ? await resolveSharedImages(JSON.parse(r.value)) : null; } catch { parsed = null; }
     try {
-      const o = r.value ? JSON.parse(r.value) : null;
+      const o = parsed;
       cells = o ? (o.cells || []) : null;
       if (o && o.kind === 'story') extra = { kind: 'story', pages: o.pages || [], sentence: o.sentence !== false };
       else if (o && typeof o.sentence === 'boolean') extra = { sentence: o.sentence };
