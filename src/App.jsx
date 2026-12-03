@@ -3554,6 +3554,8 @@ const BOARD_KIDS_KEY = 'aac_board_kids';
 // 아이별 칸 숨기기는 계정마다 aac_data 'aac_board_hidden:{id}'
 const BUILTIN_HIDDEN_PREFIX = 'aac_board_hidden:';
 const SHARED_INDEX_KEY = 'board_index';
+// 질문 먼저 보이는 이야기 판: 질문 버튼을 보여 주고, 문장은 정답을 고른 뒤에 보여 줌
+const ASK_FIRST_GROUPS = ['생활동화 AAC 거실 (이어짐)', '신체 부위 AAC 아파요 (이어짐)', '그림을 보고 대답해요 (이어짐)', '생활동화 AAC 어린이집 (이어짐)'];
 const SHARED_BOARD_KEY = (id) => `board:${id}`;
 async function sharedGet(key) {
   try {
@@ -5507,6 +5509,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
       if (o && Array.isArray(o.cellSets) && o.cellSets.length) extra = { ...extra, cellSets: o.cellSets, cellSetDefault: o.cellSetDefault || 0 };
       if (o && o.sort) extra = { ...extra, sort: true, ...(Array.isArray(o.sortDefault) ? { sortDefault: o.sortDefault } : {}) };
       if (o && o.kinds) extra = { ...extra, kinds: o.kinds };
+      if (o && o.askFirst) extra = { ...extra, askFirst: true };
       if (o && o.frame) extra = { ...extra, frame: o.frame, frameFixed: o.frameFixed || {}, frameWho: o.frameWho || [] };
     } catch { cells = null; }
     if (!cells) { builtinLoading.current[id] = false; if (r.error) safeAlert('기본 판을 불러오지 못했어요. 잠시 뒤 다시 골라 주세요.'); return; }
@@ -5558,6 +5561,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     return n;
   });
   const [qOn, setQOn] = useState([]); // 누른 질문 번호들 → 그 질문의 답 칸만 보임
+  const [textShown, setTextShown] = useState(false); // 질문 먼저 판: 정답을 고르면 문장이 보임
   // 정답 연습: 쪽마다 정답(page.answer = 낱말 목록)이 있는 이야기 판에서 맞았는지 알려 줌
   const [practice, setPractice] = useState(() => { try { return localStorage.getItem('aac_practice') === '1'; } catch { return false; } });
   const [choiceN, setChoiceN] = useState(() => { try { return parseInt(localStorage.getItem('aac_choice_n') || '0', 10) || 0; } catch { return 0; } });
@@ -5575,9 +5579,9 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   useEffect(() => { try { localStorage.setItem('aac_sort_many', sortMany ? '1' : '0'); } catch {} }, [sortMany]);
   useEffect(() => { try { localStorage.setItem('aac_practice', practice ? '1' : '0'); } catch {} }, [practice]);
   useEffect(() => { try { localStorage.setItem('aac_choice_n', String(choiceN)); } catch {} }, [choiceN]);
-  useEffect(() => { setStoryPage(0); setSentence([]); setQOn([]); setTries({ wrong: [], solved: false }); setScore({}); setMissCount({}); setShowResult(false); setPicked(false); }, [activeId]);
+  useEffect(() => { setStoryPage(0); setSentence([]); setQOn([]); setTextShown(false); setTries({ wrong: [], solved: false }); setScore({}); setMissCount({}); setShowResult(false); setPicked(false); }, [activeId]);
   useEffect(() => () => { if (advanceTimer.current) clearTimeout(advanceTimer.current); }, []);
-  useEffect(() => { setSentence([]); setQOn([]); setTries({ wrong: [], solved: false }); setFrameFill([]); setFrameMsg(''); }, [storyPage]);
+  useEffect(() => { setSentence([]); setQOn([]); setTextShown(false); setTries({ wrong: [], solved: false }); setFrameFill([]); setFrameMsg(''); }, [storyPage]);
   const [showImport, setShowImport] = useState(false);
   const [showNew, setShowNew] = useState(false);
   const [saying, setSaying] = useState(null);
@@ -5677,6 +5681,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
       b.kind = 'story';
       b.sentence = board.sentence !== false;
       b.pages = (board.pages || []).map((pg, i) => ({ cardId: null, text: pg.text || '', questions: [...(pg.questions || [])], pageRef: `${board.id}#${i}`, ...(pg.sharedVideo ? { sharedVideo: pg.sharedVideo } : {}) }));
+      if (board.askFirst || ASK_FIRST_GROUPS.includes(board.group)) b.askFirst = true;
     }
     else if (typeof board.sentence === 'boolean') b.sentence = board.sentence;
     if (Array.isArray(board.cellSets) && board.cellSets.length) { b.cellSets = JSON.parse(JSON.stringify(board.cellSets)); b.cellSetDefault = board.cellSetDefault || 0; }
@@ -5807,6 +5812,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     if (!v.label) return;
     if (frameSlots && !tries.solved && !showResult) { frameTap(v.label, v.image, i); return; }
     if (sentenceOn) setSentence(prev => [...prev, { label: v.label, image: v.image }]);
+    if (askFirst && mode === 'use' && Array.isArray(page?.answer) && page.answer.includes(v.label)) setTextShown(true);
     let say = v.label;
     if (practiceOn && !tries.solved && !waitPick && !showResult) {
       if (answerSet.has(v.label)) {
@@ -5899,6 +5905,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   const isStory = board?.kind === 'story';
   // 칸마다 질문 번호(q)가 있는 판: 질문을 누르면 그 질문의 답 칸만 보임 (아무것도 안 누르면 모두 보임)
   const qGroups = isStory && !!board?.cells?.some(c => c && Number.isInteger(c.q));
+  const askFirst = isStory && !!board && (!!board.askFirst || (!!board.builtin && ASK_FIRST_GROUPS.includes(board.group)));
   // 답 칸 그림 바꾸기 (cellSets): 같은 낱말을 다른 사람 그림·글자로 보여 줌 — 수업 화면에서만
   const [setChoice, setSetChoice] = useState({});
   const cellSets = Array.isArray(board?.cellSets) && board.cellSets.length ? board.cellSets : null;
@@ -6302,6 +6309,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     if (vkey && videoUrls[vkey] === '' && img) vkey = ''; // 영상을 못 받으면 그림으로
     const vurl = vkey ? videoUrls[vkey] : '';
     const qs = (page.questions || []).filter(q => (q || '').trim());
+    const hideText = askFirst && mode === 'use' && !textShown; // 질문 먼저 판: 정답 고르기 전엔 문장 숨김
     const replay = () => { const v = videoRef.current; if (v) { try { v.currentTime = 0; v.play(); } catch {} } };
     return (
       <div className="space-y-3">
@@ -6326,23 +6334,23 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
                   </div>
                 )}
               </div>
-              {page.text && (
+              {page.text && !hideText && (
                 <button onClick={() => speakText(page.text)} className={`font-bold text-stone-800 text-center ${large ? 'text-2xl sm:text-3xl' : 'text-lg sm:text-xl'}`}>{page.text}</button>
               )}
             </div>
           ) : (
-          <button onClick={() => mode === 'edit' ? setPickPage(true) : speakText(page.text)}
+          <button onClick={() => mode === 'edit' ? setPickPage(true) : speakText(hideText ? (qs[0] || '') : page.text)}
             className="rounded-2xl border-2 border-stone-200 bg-white p-2 flex flex-col items-center justify-center gap-2">
             {img
               ? <img src={img} alt={page.text} className={`w-full object-contain rounded-xl ${large ? 'max-h-[48vh]' : 'max-h-72'}`} draggable={false} />
               : <span className="py-12 text-stone-400 text-sm flex flex-col items-center gap-1"><ImageIcon className="w-8 h-8" />{mode === 'edit' ? '눌러서 그림 넣기' : '그림 없음'}</span>}
-            {page.text && <span className={`font-bold text-stone-800 text-center ${large ? 'text-2xl sm:text-3xl' : 'text-lg sm:text-xl'}`}>{page.text}</span>}
+            {page.text && !hideText && <span className={`font-bold text-stone-800 text-center ${large ? 'text-2xl sm:text-3xl' : 'text-lg sm:text-xl'}`}>{page.text}</span>}
           </button>
           )}
           <button onClick={() => setStoryPage(Math.min(pages.length - 1, pIdx + 1))} disabled={pIdx >= pages.length - 1}
             className="h-12 rounded-xl border border-stone-200 bg-white flex items-center justify-center disabled:opacity-30" aria-label="다음 쪽"><ChevronDown className="w-5 h-5 -rotate-90" /></button>
         </div>
-        {(qGroups || mode !== 'use') && <div className="flex items-center justify-center gap-2 flex-wrap">
+        {(qGroups || askFirst || mode !== 'use') && <div className="flex items-center justify-center gap-2 flex-wrap">
           {qs.map((q, k) => {
             const on = qGroups && qOn.includes(k);
             return (
