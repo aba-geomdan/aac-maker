@@ -5905,6 +5905,8 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   const isStory = board?.kind === 'story';
   // 칸마다 질문 번호(q)가 있는 판: 질문을 누르면 그 질문의 답 칸만 보임 (아무것도 안 누르면 모두 보임)
   const qGroups = isStory && !!board?.cells?.some(c => c && Number.isInteger(c.q));
+  // 질문이 여러 개인 판: 처음엔 첫 질문의 칸만 보임 (질문을 다 끄면 모든 칸)
+  useEffect(() => { if (qGroups) setQOn([0]); }, [activeId, storyPage, qGroups]);
   const askFirst = isStory && !!board && (!!board.askFirst || (!!board.builtin && ASK_FIRST_GROUPS.includes(board.group)));
   // 답 칸 그림 바꾸기 (cellSets): 같은 낱말을 다른 사람 그림·글자로 보여 줌 — 수업 화면에서만
   const [setChoice, setSetChoice] = useState({});
@@ -6350,7 +6352,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
           <button onClick={() => setStoryPage(Math.min(pages.length - 1, pIdx + 1))} disabled={pIdx >= pages.length - 1}
             className="h-12 rounded-xl border border-stone-200 bg-white flex items-center justify-center disabled:opacity-30" aria-label="다음 쪽"><ChevronDown className="w-5 h-5 -rotate-90" /></button>
         </div>
-        {(qGroups || askFirst || mode !== 'use') && <div className="flex items-center justify-center gap-2 flex-wrap">
+        {(qGroups || askFirst || qs.length > 0 || mode !== 'use') && <div className="flex items-center justify-center gap-2 flex-wrap">
           {qs.map((q, k) => {
             const on = qGroups && qOn.includes(k);
             return (
