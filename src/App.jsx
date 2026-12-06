@@ -4544,6 +4544,7 @@ const BuiltinUploadModal = ({ count, onDone, onClose }) => {
         ...(Array.isArray(b.cellSets) && b.cellSets.length ? { cellSets: b.cellSets, cellSetDefault: b.cellSetDefault || 0 } : {}),
         ...(b.sort ? { sort: true, ...(Array.isArray(b.sortDefault) ? { sortDefault: b.sortDefault } : {}) } : {}),
         ...(b.kinds ? { kinds: b.kinds } : {}),
+        ...(b.showLabel === false ? { showLabel: false } : {}),
         ...(b.frame ? { frame: b.frame, frameFixed: b.frameFixed || {}, frameWho: b.frameWho || [] } : {}) }));
       if (!ok) fail++;
     }
@@ -5510,6 +5511,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
       if (o && o.sort) extra = { ...extra, sort: true, ...(Array.isArray(o.sortDefault) ? { sortDefault: o.sortDefault } : {}) };
       if (o && o.kinds) extra = { ...extra, kinds: o.kinds };
       if (o && o.askFirst) extra = { ...extra, askFirst: true };
+      if (o && o.showLabel === false) extra = { ...extra, showLabel: false };
       if (o && o.frame) extra = { ...extra, frame: o.frame, frameFixed: o.frameFixed || {}, frameWho: o.frameWho || [] };
     } catch { cells = null; }
     if (!cells) { builtinLoading.current[id] = false; if (r.error) safeAlert('기본 판을 불러오지 못했어요. 잠시 뒤 다시 골라 주세요.'); return; }
@@ -5570,6 +5572,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   const [frameBy, setFrameBy] = useState({}); // 답하는 방법(낱말 0 / 문장 2칸 / 3칸), 판마다
   const [frameFill, setFrameFill] = useState([]); // 문장 틀에 채운 칸
   const [frameMsg, setFrameMsg] = useState('');
+  const [moreMsg, setMoreMsg] = useState(''); // 정답이 여러 개인 쪽: '또 있어요'
   const [missCount, setMissCount] = useState({}); // 쪽마다 틀린 횟수
   const [showResult, setShowResult] = useState(false);
   const [sortCellsBy, setSortCellsBy] = useState({}); // 분류 판: 오늘 할 칸 (판마다)
@@ -5581,7 +5584,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   useEffect(() => { try { localStorage.setItem('aac_choice_n', String(choiceN)); } catch {} }, [choiceN]);
   useEffect(() => { setStoryPage(0); setSentence([]); setQOn([]); setTextShown(false); setTries({ wrong: [], solved: false }); setScore({}); setMissCount({}); setShowResult(false); setPicked(false); }, [activeId]);
   useEffect(() => () => { if (advanceTimer.current) clearTimeout(advanceTimer.current); }, []);
-  useEffect(() => { setSentence([]); setQOn([]); setTextShown(false); setTries({ wrong: [], solved: false }); setFrameFill([]); setFrameMsg(''); }, [storyPage]);
+  useEffect(() => { setSentence([]); setQOn([]); setTextShown(false); setTries({ wrong: [], solved: false }); setFrameFill([]); setFrameMsg(''); setMoreMsg(''); }, [storyPage]);
   const [showImport, setShowImport] = useState(false);
   const [showNew, setShowNew] = useState(false);
   const [saying, setSaying] = useState(null);
@@ -5680,10 +5683,14 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     if (board.kind === 'story') {
       b.kind = 'story';
       b.sentence = board.sentence !== false;
-      b.pages = (board.pages || []).map((pg, i) => ({ cardId: null, text: pg.text || '', questions: [...(pg.questions || [])], pageRef: `${board.id}#${i}`, ...(pg.sharedVideo ? { sharedVideo: pg.sharedVideo } : {}) }));
+      b.pages = (board.pages || []).map((pg, i) => ({ cardId: null, text: pg.text || '', questions: [...(pg.questions || [])], pageRef: `${board.id}#${i}`, ...(pg.sharedVideo ? { sharedVideo: pg.sharedVideo } : {}),
+        ...(Array.isArray(pg.show) ? { show: [...pg.show] } : {}),
+        ...(pg.answerAll ? { answerAll: true } : {}),
+        ...(Array.isArray(pg.cells) && pg.cells.length ? { cells: pg.cells.map((c, j) => ({ label: c.label || '', ref: `${board.id}#p${i}.${j}`, ...(c.q !== undefined ? { q: c.q } : {}) })) } : {}) }));
       if (board.askFirst || ASK_FIRST_GROUPS.includes(board.group)) b.askFirst = true;
     }
     else if (typeof board.sentence === 'boolean') b.sentence = board.sentence;
+    if (board.showLabel === false) b.showLabel = false;
     if (Array.isArray(board.cellSets) && board.cellSets.length) { b.cellSets = JSON.parse(JSON.stringify(board.cellSets)); b.cellSetDefault = board.cellSetDefault || 0; }
     b.hidden = JSON.parse(JSON.stringify(board.hidden || {}));
     setBoards(prev => [...prev, b]);
@@ -5704,7 +5711,8 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     let refImg = '';
     if (!card && cell.ref) {
       const [bid, idx] = String(cell.ref).split('#');
-      refImg = builtinMap[bid]?.cells?.[parseInt(idx, 10)]?.image || '';
+      const pm = /^p(\d+)\.(\d+)$/.exec(idx || '');
+      refImg = (pm ? builtinMap[bid]?.pages?.[parseInt(pm[1], 10)]?.cells?.[parseInt(pm[2], 10)]?.image : builtinMap[bid]?.cells?.[parseInt(idx, 10)]?.image) || '';
     }
     return { image: card?.image || cell.image || refImg || '', label: cell.label || card?.label || '', hidden: hiddenList.includes(i), missing: !!cell.cardId && !card };
   };
@@ -5815,8 +5823,16 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     if (askFirst && mode === 'use' && Array.isArray(page?.answer) && page.answer.includes(v.label)) setTextShown(true);
     let say = v.label;
     if (practiceOn && !tries.solved && !waitPick && !showResult) {
-      if (answerSet.has(v.label)) {
+      const allNeed = page?.answerAll && pageAnswers && new Set(pageAnswers).size > 1 ? new Set(pageAnswers) : null;
+      const foundNow = allNeed && answerSet.has(v.label) ? [...new Set([...(tries.found || []), v.label])] : null;
+      if (foundNow && foundNow.length < allNeed.size) {
+        // 정답을 하나 찾음 → 초록으로 남기고 '또 있어요'
+        setTries(prev => ({ ...prev, found: foundNow }));
+        setMoreMsg('또 있어요!');
         say = v.label;
+      } else if (answerSet.has(v.label)) {
+        say = v.label;
+        if (allNeed) setMoreMsg('');
         const nextScore = score[pIdx] === undefined ? { ...score, [pIdx]: tries.wrong.length === 0 } : score;
         setScore(nextScore);
         setTries(prev => ({ ...prev, solved: true }));
@@ -5903,8 +5919,10 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId, board?.pages]);
   const isStory = board?.kind === 'story';
+  // 쪽마다 다른 답 칸(pages[].cells): 수업 화면에서는 그 쪽의 칸을 판 칸 대신 보여 줌
+  const pageCellsNow = (isStory && mode === 'use') ? (() => { const ps = board.pages || []; const pg = ps[Math.min(storyPage, Math.max(0, ps.length - 1))]; return Array.isArray(pg?.cells) && pg.cells.length ? pg.cells : null; })() : null;
   // 칸마다 질문 번호(q)가 있는 판: 질문을 누르면 그 질문의 답 칸만 보임 (아무것도 안 누르면 모두 보임)
-  const qGroups = isStory && !!board?.cells?.some(c => c && Number.isInteger(c.q));
+  const qGroups = isStory && !!(pageCellsNow || board?.cells || []).some(c => c && Number.isInteger(c.q));
   // 질문이 여러 개인 판: 처음엔 첫 질문의 칸만 보임 (질문을 다 끄면 모든 칸)
   useEffect(() => { if (qGroups) setQOn([0]); }, [activeId, storyPage, qGroups]);
   const askFirst = isStory && !!board && (!!board.askFirst || (!!board.builtin && ASK_FIRST_GROUPS.includes(board.group)));
@@ -5921,6 +5939,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     try { localStorage.setItem('aac_cellset:' + board.id, String(i)); } catch {}
   };
   const useCells = useMemo(() => {
+    if (pageCellsNow) return pageCellsNow;
     if (!board || !board.cells) return board?.cells || null;
     if (mode !== 'use' || !cellSets) return board.cells;
     const s = cellSets[setIdx];
@@ -5934,7 +5953,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     if (Array.isArray(s.cells)) return s.cells;
     return board.cells;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [board, mode, cellSets, setIdx, builtinMap, cardMap]);
+  }, [board, mode, cellSets, setIdx, builtinMap, cardMap, pageCellsNow]);
   const renderSetPicker = (large) => {
     if (!cellSets || mode !== 'use') return null;
     return (
@@ -5953,6 +5972,8 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   const pages = isStory ? (board.pages || []) : [];
   const pIdx = Math.min(storyPage, Math.max(0, pages.length - 1));
   const page = pages[pIdx] || null;
+  // 쪽마다 보기(page.show = 이 쪽에서 보일 칸 번호): 수업 화면에서는 그 쪽 보기만 보임 (만들기 화면에서는 모두)
+  const pageShow = (isStory && mode === 'use' && page && Array.isArray(page.show) && page.show.length) ? new Set(page.show) : null;
   // ----- 정답 연습 -----
   const pageAnswers = (isStory && mode === 'use' && page && Array.isArray(page.answer)) ? page.answer : null;
   const hasAnswers = isStory && (board?.pages || []).some(pg => Array.isArray(pg.answer) && pg.answer.length);
@@ -6026,10 +6047,10 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   };
   // 보기 수: 정답 + 나머지에서 쪽마다 고정된 순서로 몇 개만
   const shownIdx = useMemo(() => {
-    if (!practiceOn || !choiceN || board?.sort) return null;
+    if (!practiceOn || !choiceN || board?.sort || pageCellsNow) return null;
     const cells = useCells || board?.cells || [];
     const ans = [], rest = [];
-    cells.forEach((c, i) => { const l = cellView(c, i).label; if (!l) return; (answerSet.has(l) ? ans : rest).push(i); });
+    cells.forEach((c, i) => { if (pageShow && !pageShow.has(i)) return; const l = cellView(c, i).label; if (!l) return; (answerSet.has(l) ? ans : rest).push(i); });
     let seed = (pIdx + 1) * 9301 + String(board?.id || '').length * 49297;
     const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
     const mixed = rest.map(i => [rnd(), i]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
@@ -6482,6 +6503,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     const whoCells = frameSlots && frameSlots.includes('who') ? (board.frameWho || []) : [];
     return (<>
       {frameSlots ? renderFrameBar(large) : renderSentenceBar(large)}
+      {moreMsg && practiceOn && <p className="text-center font-black mb-2" style={{ color: '#2E9E5B', fontSize: large ? 22 : 17 }}>{moreMsg}</p>}
       {!isStory && cellSets && mode === 'use' && <div className="mb-3 flex justify-end">{renderPractice(large)}</div>}
       <div className="grid gap-2 sm:gap-3" style={{ gridTemplateColumns: `repeat(${narrow ? Math.min(board.cols || 4, 3) : (board.cols || 4)}, minmax(0, 1fr))` }}>
         {whoCells.map((c, j) => (
@@ -6496,9 +6518,11 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
         {(useCells || board.cells).map((cell, i) => {
           if (mode === 'use' && qGroups && qOn.length && Number.isInteger(cell.q) && !qOn.includes(cell.q)) return null;
           if (shownIdx && !shownIdx.has(i)) return null;
+          if (pageShow && !pageShow.has(i)) return null;
           const v = cellView(cell, i);
           if (sortMode && v.label && !sortOn.includes(v.label)) return null;
           const isAns = practiceOn && answerSet.has(v.label);
+          const isFound = isAns && (tries.found || []).includes(v.label);
           const kc = mode === 'use' && v.label ? KIND_COLOR[kindOf(v.label)] : null;
           const frameDim = !!(frameSlots && nextKind && kindOf(v.label) !== nextKind);
           const isWrong = practiceOn && !waitPick && !showResult && tries.wrong.includes(i);
@@ -6510,7 +6534,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
               className={`relative rounded-2xl border-2 bg-white flex flex-col p-1.5 transition active:scale-95 ${sortMode && v.label ? 'items-start justify-start min-h-[150px]' : 'aspect-square items-center justify-center'} ${
                 v.hidden ? 'border-dashed border-stone-300 opacity-40' : empty ? 'border-dashed border-stone-300' : 'border-stone-200'} ${
                 isWrong || frameDim ? 'opacity-40' : ''} ${isAns && flashAnswer ? 'animate-pulse' : ''} ${kc ? 'overflow-hidden pt-2.5' : ''}`}
-              style={{ ...(kc ? { borderColor: kc, borderWidth: 3 } : {}), ...(isAns && (tries.solved || flashAnswer) ? { borderColor: '#2E9E5B', boxShadow: '0 0 0 4px #2E9E5B55' }
+              style={{ ...(kc ? { borderColor: kc, borderWidth: 3 } : {}), ...(isAns && (tries.solved || flashAnswer || isFound) ? { borderColor: '#2E9E5B', boxShadow: '0 0 0 4px #2E9E5B55' }
                 : saying === i ? { borderColor: BOARD_PINK, boxShadow: `0 0 0 3px ${BOARD_PINK}55` } : {}), ...(practiceOrder ? { order: practiceOrder.get(i) } : {}) }}>
               {kc && <span className="absolute left-0 right-0 top-0 h-1.5" style={{ background: kc }} />}
               {sortMode && v.label ? (() => {
@@ -6790,7 +6814,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
       {showLibrary && <LibraryModal isAdmin={isAdmin} onClose={() => setShowLibrary(false)} />}
       {showPiano && <PianoModal onClose={() => setShowPiano(false)} />}
       {showTools && <ToolsModal kidKey={curKid ? curKid.id : 'all'} kidName={curKid ? curKid.name : '모든 아이'} speak={speakText}
-        picSets={builtins.filter(b => !b.unlisted && String(b.group || '').startsWith('나의 하루')).map(b => ({ id: b.id, name: b.name, group: b.group }))}
+        picSets={builtins.filter(b => String(b.group || '').startsWith('나의 하루')).map(b => ({ id: b.id, name: b.name, group: b.group }))}
         boardItems={(useCells || board?.cells || []).map((c, i) => { const v = cellView(c, i); return v.image && v.label ? { id: `b${board?.id}_${i}`, name: v.label, img: v.image } : null; }).filter(Boolean)}
         voiceCells={(useCells || board?.cells || []).map((c, i) => cellView(c, i)).filter(v => v.label && !v.hidden).map(v => ({ label: v.label, image: v.image })).filter((v, i, a) => a.findIndex(x => x.label === v.label) === i)}
         voiceIdx={voiceIdx} saveVoice={saveVoice} deleteVoice={deleteVoice}
@@ -6799,17 +6823,17 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
       {showPicker && (() => {
         const AREAS = [
           { k: 'play', name: '🧸 놀이', groups: ['기본 놀이판 (틈새톡톡)', '놀이 AAC (톡톡 붙이고 조물조물)', '엄마 로봇을 움직여요 (이어짐)'] },
-          { k: 'life', name: '🏠 생활', groups: ['상황별 포켓 AAC (틈새톡톡)', '생활동화 AAC 거실 (이어짐)', '생활동화 AAC 어린이집 (이어짐)', '나의 하루 · 여아 그림 (이어짐)', '나의 하루 · 여아 실사 (이어짐)', '나의 하루 · 남아 그림 (이어짐)', '나의 하루 · 남아 실사 (이어짐)', '오늘도 스스로 준비해요 (이어짐)', '생활 표지판', '끝말잇기'] },
-          { k: 'body', name: '🩹 몸 · 아파요', groups: ['아파요 다쳤어요 (칩판)', '아파요 다쳤어요 (그림 보고 말하기)', '신체 부위 AAC 아파요 (이어짐)', '신체 부위 공부 (다원쌤)'] },
-          { k: 'feel', name: '😊 기분 · 하는 말', groups: ['아하! 한 판으로 말해요 (아하쌤)', '기분', '이럴 때 무슨 말 해야 돼?'] },
-          { k: 'verb', name: '🏃 동사', groups: ['만 3세 고빈도 동사', '하고 있어요 · 다 했어요 (이어짐)', '내가 했어요 · 친구에게 해 줬어요 (이어짐)'] },
+          { k: 'life', name: '🏠 생활', groups: ['상황별 포켓 AAC (틈새톡톡)', '생활동화 AAC 거실 (이어짐)', '생활동화 AAC 어린이집 (이어짐)', '나의 하루 · 여아 그림 (이어짐)', '나의 하루 · 여아 실사 (이어짐)', '나의 하루 · 남아 그림 (이어짐)', '나의 하루 · 남아 실사 (이어짐)', '오늘도 스스로 준비해요 (이어짐)', '생활 표지판', '끝말잇기', '그림을 보고 대답해요 (이어짐)'] },
+          { k: 'body', name: '🩹 몸 · 아파요', groups: ['아파요 다쳤어요 (칩판)', '아파요 다쳤어요 (그림 보고 말하기)', '신체 부위 AAC 아파요 (이어짐)', '신체 부위 공부 (다원쌤)', '어디가 아파요 (도치쌤)'] },
+          { k: 'feel', name: '😊 기분 · 하는 말', groups: ['아하! 한 판으로 말해요 (아하쌤)', '기분', '어떤 표정일까요 (언어더하기)', '표정', '이럴 때 무슨 말 해야 돼?', '학교생활 대화 (요구하기)'] },
+          { k: 'verb', name: '🏃 동사', groups: ['만 3세 고빈도 동사', '하고 있어요 · 다 했어요 (이어짐)', '시제를 공부해요 (주아이몰)', '내가 했어요 · 친구에게 해 줬어요 (이어짐)'] },
           { k: 'story', name: '📖 이야기', groups: ['이야기책', '반대말 동화', '사계절 동화'] },
-          { k: 'think', name: '🧩 생각하기', groups: ['어디에 들어가?', '딱 맞는 짝을 찾아요', '빠진 부분 찾기', '어디에 있어?', '그림을 보고 대답해요 (이어짐)'] },
+          { k: 'think', name: '🧩 생각하기', groups: ['어디에 들어가?', '딱 맞는 짝을 찾아요', '왜냐하면', '빠진 부분 찾기', '어디에 있어?', '날씨와 계절', '맞아요 틀려요 몰라요 (다원쌤)', '필수매칭 기초프로그램 (틈새톡톡)', '상자 안에 있어요 (이어짐)'] },
         ];
         const listed = builtins.filter(b => !b.unlisted);
         const known = new Set(AREAS.flatMap(a => a.groups));
         const etc = [...new Set(listed.map(b => b.group || '기본 판'))].filter(g => !known.has(g));
-        const areas = [...(boards.length ? [{ k: 'mine', name: '⭐ 내 판', groups: null }] : []), ...AREAS, ...(etc.length ? [{ k: 'etc', name: '그 밖의 판', groups: etc }] : [])];
+        const areas = [...(boards.length ? [{ k: 'mine', name: '⭐ 내 판', groups: null }] : []), ...AREAS.filter(x => listed.some(b => x.groups.includes(b.group || '기본 판'))), ...(etc.length ? [{ k: 'etc', name: '그 밖의 판', groups: etc }] : [])]; // 보이는 판이 없는 칸(예: 놀이)은 숨김
         const areaOf = (b) => (b && !b.builtin ? 'mine' : (areas.find(a => a.groups && a.groups.includes(b?.group || '기본 판'))?.k || 'etc'));
         const curArea = pickArea || (board ? areaOf(board) : areas[0]?.k);
         const q = pickQ.trim();
