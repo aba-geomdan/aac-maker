@@ -4614,6 +4614,7 @@ const BuiltinUploadModal = ({ count, onDone, onClose }) => {
         ...(b.sort ? { sort: true, ...(Array.isArray(b.sortDefault) ? { sortDefault: b.sortDefault } : {}) } : {}),
         ...(b.kinds ? { kinds: b.kinds } : {}),
         ...(b.showLabel === false ? { showLabel: false } : {}),
+        ...(b.nextBox ? { nextBox: true } : {}),
         ...(b.frame ? { frame: b.frame, frameFixed: b.frameFixed || {}, frameWho: b.frameWho || [] } : {}) }));
       if (!ok) fail++;
     }
@@ -5581,6 +5582,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
       if (o && o.kinds) extra = { ...extra, kinds: o.kinds };
       if (o && o.askFirst) extra = { ...extra, askFirst: true };
       if (o && o.showLabel === false) extra = { ...extra, showLabel: false };
+      if (o && o.nextBox) extra = { ...extra, nextBox: true };
       if (o && o.frame) extra = { ...extra, frame: o.frame, frameFixed: o.frameFixed || {}, frameWho: o.frameWho || [] };
     } catch { cells = null; }
     if (!cells) { builtinLoading.current[id] = false; if (r.error) safeAlert('기본 판을 불러오지 못했어요. 잠시 뒤 다시 골라 주세요.'); return; }
@@ -5642,6 +5644,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   const [frameFill, setFrameFill] = useState([]); // 문장 틀에 채운 칸
   const [frameMsg, setFrameMsg] = useState('');
   const [moreMsg, setMoreMsg] = useState(''); // 정답이 여러 개인 쪽: '또 있어요'
+  const [nextFill, setNextFill] = useState(null); // '다음엔?' 판: 빈칸에 들어간 정답 칸
   const [missCount, setMissCount] = useState({}); // 쪽마다 틀린 횟수
   const [showResult, setShowResult] = useState(false);
   const [sortCellsBy, setSortCellsBy] = useState({}); // 분류 판: 오늘 할 칸 (판마다)
@@ -5653,7 +5656,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   useEffect(() => { try { localStorage.setItem('aac_choice_n', String(choiceN)); } catch {} }, [choiceN]);
   useEffect(() => { setStoryPage(0); setSentence([]); setQOn([]); setTextShown(false); setTries({ wrong: [], solved: false }); setScore({}); setMissCount({}); setShowResult(false); setPicked(false); }, [activeId]);
   useEffect(() => () => { if (advanceTimer.current) clearTimeout(advanceTimer.current); }, []);
-  useEffect(() => { setSentence([]); setQOn([]); setTextShown(false); setTries({ wrong: [], solved: false }); setFrameFill([]); setFrameMsg(''); setMoreMsg(''); }, [storyPage]);
+  useEffect(() => { setSentence([]); setQOn([]); setTextShown(false); setTries({ wrong: [], solved: false }); setFrameFill([]); setFrameMsg(''); setMoreMsg(''); setNextFill(null); }, [storyPage, activeId]);
   const [showImport, setShowImport] = useState(false);
   const [showNew, setShowNew] = useState(false);
   const [saying, setSaying] = useState(null);
@@ -5760,6 +5763,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     }
     else if (typeof board.sentence === 'boolean') b.sentence = board.sentence;
     if (board.showLabel === false) b.showLabel = false;
+    if (board.nextBox) b.nextBox = true;
     if (Array.isArray(board.cellSets) && board.cellSets.length) { b.cellSets = JSON.parse(JSON.stringify(board.cellSets)); b.cellSetDefault = board.cellSetDefault || 0; }
     b.hidden = JSON.parse(JSON.stringify(board.hidden || {}));
     setBoards(prev => [...prev, b]);
@@ -5890,6 +5894,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     if (frameSlots && !tries.solved && !showResult) { frameTap(v.label, v.image, i); return; }
     if (sentenceOn) setSentence(prev => [...prev, { label: v.label, image: v.image }]);
     if (askFirst && mode === 'use' && Array.isArray(page?.answer) && page.answer.includes(v.label)) setTextShown(true);
+    if (board.nextBox && mode === 'use' && Array.isArray(page?.answer) && page.answer.includes(v.label)) setNextFill({ label: v.label, image: v.image });
     let say = v.label;
     if (practiceOn && !tries.solved && !waitPick && !showResult) {
       const allNeed = page?.answerAll && pageAnswers && new Set(pageAnswers).size > 1 ? new Set(pageAnswers) : null;
@@ -5913,7 +5918,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
           setPicked(false);
         } else {
           const nxt = left.find(k => k > pIdx) ?? left[0];
-          advanceTimer.current = setTimeout(() => setStoryPage(nxt), 1000);
+          advanceTimer.current = setTimeout(() => setStoryPage(nxt), board.nextBox ? 1800 : 1000);
         }
       } else {
         setMissCount(prev => ({ ...prev, [pIdx]: (prev[pIdx] || 0) + 1 }));
@@ -6429,6 +6434,23 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
               {page.text && !hideText && (
                 <button onClick={() => speakText(page.text)} className={`font-bold text-stone-800 text-center ${large ? 'text-2xl sm:text-3xl' : 'text-lg sm:text-xl'}`}>{page.text}</button>
               )}
+            </div>
+          ) : (board.nextBox && mode === 'use' && img) ? (
+            <div className="rounded-2xl border-2 border-stone-200 bg-white p-2 sm:p-3 flex items-center justify-center gap-2 sm:gap-3">
+              <button onClick={() => speakText(page.text)} className="flex-1 min-w-0 flex flex-col items-center gap-1" style={{ maxWidth: large ? 380 : 260 }}>
+                <img src={img} alt={page.text} className="w-full aspect-square object-contain rounded-xl" draggable={false} />
+                {page.text && <span className={`font-bold text-stone-800 text-center break-keep ${large ? 'text-2xl' : 'text-base sm:text-lg'}`}>{page.text}</span>}
+              </button>
+              <svg viewBox="0 0 60 40" className="flex-none" style={{ width: large ? 64 : 40 }} aria-hidden="true"><path d="M4 20h40" stroke={BOARD_PINK} strokeWidth="7" strokeLinecap="round" /><path d="M36 6l18 14-18 14z" fill={BOARD_PINK} /></svg>
+              <button onClick={() => nextFill ? speakText(nextFill.label) : (qs[0] && speakText(qs[0]))} className="flex-1 min-w-0 flex flex-col items-center gap-1" style={{ maxWidth: large ? 380 : 260 }}>
+                <div className="w-full aspect-square rounded-xl flex items-center justify-center overflow-hidden"
+                  style={nextFill ? { border: '4px solid #2E9E5B', background: '#EFFAF3' } : { border: '4px dashed ' + BOARD_PINK, background: '#FDF3F6' }}>
+                  {nextFill
+                    ? (nextFill.image ? <img src={nextFill.image} alt={nextFill.label} className="w-full h-full object-contain" draggable={false} /> : <b className="text-2xl text-stone-800">{nextFill.label}</b>)
+                    : <span className="font-black" style={{ color: BOARD_PINK, fontSize: large ? 72 : 48 }}>?</span>}
+                </div>
+                <span className={`font-bold text-center break-keep ${large ? 'text-2xl' : 'text-base sm:text-lg'}`} style={{ color: nextFill ? '#2E9E5B' : 'transparent', minHeight: '1.5em' }}>{nextFill ? nextFill.label : '.'}</span>
+              </button>
             </div>
           ) : (
           <button onClick={() => mode === 'edit' ? setPickPage(true) : speakText(hideText ? (qs[0] || '') : page.text)}
