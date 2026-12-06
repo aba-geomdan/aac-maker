@@ -3885,7 +3885,7 @@ function ToolsModal({ kidKey, kidName, boardItems, picSets = [], voiceCells, voi
       </label>
     </div>
   </div>);
-  const TABS = [['timer', '⏱️ 시각 타이머'], ['sched', '📋 오늘 일과표'], ['token', '⭐ 토큰판'], ['ft', '➡️ 먼저–다음'], ['choice', '🙋 강화제 고르기'], ['wheel', '🎡 돌림판'], ['mem', '🃏 같은 그림 찾기'], ['bubble', '🫧 눌러 보기'], ['piano', '🎹 색깔 피아노'], ['mood', '😊 오늘 기분'], ['voice', '🎤 내 목소리'], ['rec', '📈 정답 연습 기록']];
+  const TABS = [['timer', '⏱️ 시각 타이머'], ['sched', '📋 오늘 일과표'], ['token', '⭐ 토큰판'], ['ft', '➡️ 먼저–다음'], ['choice', '🙋 강화제 고르기'], ['wheel', '🎡 돌림판'], ['mem', '🃏 같은 그림 찾기'], ['bubble', '🫧 눌러 보기'], ['piano', '🎹 색깔 피아노'], ['mood', '😊 오늘 기분'], ['voice', '🎤 내 목소리'], ['rec', '📈 정답 연습 기록'], ['door', '🔐 도어락 누르기']];
   const opt = (on) => ({ className: 'px-3 py-1.5 rounded-full border-2 text-sm bg-white', style: on ? { borderColor: BOARD_PINK, background: '#FCE9ED', fontWeight: 700 } : { borderColor: '#EADFD6' } });
   return (
     <div className="fixed inset-0 z-50 flex flex-col select-none" style={{ background: '#FFF8F1', color: '#2F2724' }} role="dialog" aria-label="수업 도구">
@@ -3911,6 +3911,7 @@ function ToolsModal({ kidKey, kidName, boardItems, picSets = [], voiceCells, voi
               {tab === 'wheel' && <ToolWheel st={st} update={update} speak={speak} Picker={Picker} />}
               {tab === 'mem' && <ToolMemory st={st} update={update} speak={speak} opt={opt} Picker={Picker} />}
               {tab === 'mood' && <ToolMood st={st} update={update} speak={speak} Picker={Picker} />}
+              {tab === 'door' && <ToolDoor st={st} update={update} speak={speak} opt={opt} />}
               {tab === 'voice' && <ToolVoice cells={voiceCells} voiceIdx={voiceIdx} saveVoice={saveVoice} deleteVoice={deleteVoice} speak={speak} />}
               {tab === 'rec' && <ToolRecords kidKey={kidKey} kidName={kidName} st={st} update={update} />}
             </>
@@ -4251,6 +4252,74 @@ function ToolVoice({ cells, voiceIdx, saveVoice, deleteVoice, speak }) {
       </div>
     </div>
   );
+}
+// 🔐 도어락 누르기: 숫자 카드를 보고(또는 듣고) 도어락 번호판을 왼쪽부터 눌러 문 열기. 번호는 매번 새로 만듦
+const DOOR_DIG = ['영', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구'];
+function ToolDoor({ st, update, speak, opt }) {
+  const len = st.doorLen || 3, end = st.doorEnd || '*';
+  const [mode, setMode] = useState('see');
+  const mk = (n) => Array.from({ length: n }, () => Math.floor(Math.random() * 10));
+  const [code, setCode] = useState(() => mk(len));
+  const [pos, setPos] = useState(0);
+  const [phase, setPhase] = useState('type'); // type → end → open
+  const [msg, setMsg] = useState('');
+  const [lit, setLit] = useState(null);
+  const [bad, setBad] = useState(null);
+  const [cnt, setCnt] = useState({ done: 0, wrong: 0 });
+  const sayCode = (c = code) => speak(c.map(d => DOOR_DIG[d]).join(', '));
+  const fresh = (n = len, m = mode) => { const c = mk(n); setCode(c); setPos(0); setPhase('type'); setMsg(''); if (m === 'hear') setTimeout(() => sayCode(c), 250); };
+  const shake = (v) => { setBad(null); setTimeout(() => setBad(v), 10); setTimeout(() => setBad(null), 330); };
+  const press = (v) => {
+    setLit(v); setTimeout(() => setLit(null), 180);
+    if (phase === 'open') return;
+    if (phase === 'type') {
+      if (v === String(code[pos])) { const np = pos + 1; setPos(np); if (np === code.length) { setPhase('end'); setMsg('ok'); } else setMsg(''); }
+      else { shake(v); setCnt(c => ({ ...c, wrong: c.wrong + 1 })); setMsg('no'); }
+    } else if (phase === 'end') {
+      if (v === end) { setPhase('open'); setCnt(c => ({ ...c, done: c.done + 1 })); speak('문이 열렸어요'); }
+      else { shake(v); setCnt(c => ({ ...c, wrong: c.wrong + 1 })); }
+    }
+  };
+  const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'];
+  return (<div className="flex flex-col items-center gap-3">
+    <div className="flex flex-wrap items-center gap-1.5 justify-center">
+      <span className="text-sm font-bold text-stone-500">자리 수</span>
+      {[3, 4, 5, 6, 7, 8, 9, 10].map(n => <button key={n} onClick={() => { update({ doorLen: n }); fresh(n); }} aria-pressed={len === n} {...opt(len === n)}>{n}</button>)}
+    </div>
+    <div className="flex flex-wrap items-center gap-1.5 justify-center">
+      <button onClick={() => { setMode('see'); fresh(len, 'see'); }} aria-pressed={mode === 'see'} {...opt(mode === 'see')}>👀 보고 누르기</button>
+      <button onClick={() => { setMode('hear'); fresh(len, 'hear'); }} aria-pressed={mode === 'hear'} {...opt(mode === 'hear')}>👂 듣고 누르기</button>
+      <span className="text-sm font-bold text-stone-500 ml-2">완료 버튼</span>
+      {['*', '#'].map(k => <button key={k} onClick={() => update({ doorEnd: k })} aria-pressed={end === k} {...opt(end === k)}>{k === '*' ? '✱' : '#'}</button>)}
+    </div>
+    <div className="relative w-full max-w-md flex flex-wrap justify-center gap-1.5 bg-white border-2 rounded-2xl p-3" style={{ borderColor: '#EADFD6', minHeight: 80 }}>
+      {code.map((d, i) => { const done = i < pos, now = i === pos && phase === 'type', hid = mode === 'hear' && !done;
+        return <div key={i} className="w-10 h-14 rounded-xl border-2 flex items-center justify-center text-3xl font-black"
+          style={{ borderColor: done ? '#2E9E5B' : '#9FD8B4', background: done ? '#E6F6EC' : '#fff', color: hid ? 'transparent' : (done ? '#2E9E5B' : '#222'), boxShadow: now ? '0 0 0 4px #FFD36B' : 'none' }}>{d}</div>; })}
+      {mode === 'hear' && <button onClick={() => sayCode()} className="absolute right-2 top-2 px-2 py-1 rounded-lg text-sm font-bold" style={{ background: '#FCE9ED', color: BOARD_PINK }} aria-label="번호 다시 듣기">🔊 다시</button>}
+    </div>
+    <div className="relative rounded-[34px] p-5 pb-6" style={{ width: 'min(300px, 88vw)', background: 'linear-gradient(#2b3036,#1b1e22)', boxShadow: '0 10px 24px rgba(0,0,0,.25), inset 0 0 0 4px #C9A46A' }}>
+      <div className="text-center text-[11px] tracking-[.15em] mb-2" style={{ color: '#cfd6dd', opacity: .7 }}>DOOR LOCK</div>
+      <div className="h-5 mx-2 mb-3 rounded-md flex items-center justify-center gap-1.5" style={{ background: '#0f1215' }}>
+        {code.map((_, i) => <i key={i} className="w-2 h-2 rounded-full" style={{ background: i < pos ? '#9FD3FF' : '#2f3a44', boxShadow: i < pos ? '0 0 6px #9FD3FF' : 'none' }} />)}
+      </div>
+      <div className="grid grid-cols-3 gap-2.5">
+        {KEYS.map(k => <button key={k} onClick={() => press(k)} aria-label={k === '*' ? '별표' : k === '#' ? '샵' : k}
+          className={`rounded-2xl text-3xl font-bold transition-transform active:scale-95 ${bad === k ? 'door-bad' : ''}`}
+          style={{ aspectRatio: '1 / .82', background: lit === k ? '#2e4b66' : '#22272d', color: lit === k ? '#fff' : '#9FD3FF', boxShadow: lit === k ? '0 0 14px #9FD3FF' : 'inset 0 0 0 1px #3a424b', outline: phase === 'end' && k === end ? '3px dashed #FFD36B' : 'none', outlineOffset: -4 }}>{k === '*' ? '✱' : k}</button>)}
+      </div>
+      {phase === 'open' && <div className="absolute inset-0 rounded-[34px] flex flex-col items-center justify-center gap-2 text-white font-black text-2xl" style={{ background: 'rgba(46,158,91,.92)' }}>
+        <svg viewBox="0 0 64 64" width="70" height="70" fill="none" stroke="#fff" strokeWidth="5" strokeLinecap="round"><rect x="12" y="28" width="40" height="28" rx="6" /><path d="M22 28v-8a10 10 0 0 1 19-4" /></svg>문이 열렸어요!</div>}
+    </div>
+    <p className="text-lg font-black min-h-[1.6em]" style={{ color: msg === 'no' ? '#D9534F' : '#2E9E5B' }}>
+      {phase === 'open' ? '띠리릭~ 문이 열렸어요!' : msg === 'ok' ? `잘했어요! 이제 ${end === '*' ? '✱' : '#'} 를 눌러요` : msg === 'no' ? '다시 해 볼까요?' : ''}</p>
+    <div className="flex gap-2">
+      <button onClick={() => fresh()} className="px-5 py-2.5 rounded-xl text-white font-black" style={{ background: BOARD_PINK }}>다음 번호</button>
+      <button onClick={() => { setCnt({ done: 0, wrong: 0 }); fresh(); }} className="px-5 py-2.5 rounded-xl border-2 bg-white font-black" style={{ borderColor: '#EADFD6' }}>처음부터 다시</button>
+    </div>
+    <p className="text-sm text-stone-500">오늘 연 문 {cnt.done}번 · 틀린 횟수 {cnt.wrong}</p>
+    <style>{`@keyframes doorSh{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}.door-bad{animation:doorSh .3s}`}</style>
+  </div>);
 }
 function ToolMood({ st, update, speak, Picker }) {
   const moods = st.moods || TOOL_MOOD_DEFAULT;
