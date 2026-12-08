@@ -5606,6 +5606,10 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   const pageVideoInput = useRef(null);
   const [videoBusy, setVideoBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false); // ☰ 메뉴
+  // 수업 화면 / 준비 화면
+  const [appMode, setAppModeRaw] = useState(() => { try { return localStorage.getItem('aac_appmode') === 'prep' ? 'prep' : 'class'; } catch { return 'class'; } });
+  const [prepSet, setPrepSet] = useState(null); // 준비: 설정 창을 연 판 id
+  const [pendingEdit, setPendingEdit] = useState(null); // 준비: ✏️ 누른 판 (열리면 고치기)
   const [showPicker, setShowPicker] = useState(false); // 판 고르기 창
   const [pickQ, setPickQ] = useState('');
   const [pickArea, setPickArea] = useState(null);
@@ -5638,7 +5642,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   const [textShown, setTextShown] = useState(false); // 질문 먼저 판: 정답을 고르면 문장이 보임
   // 정답 연습: 쪽마다 정답(page.answer = 낱말 목록)이 있는 이야기 판에서 맞았는지 알려 줌
   const [practice, setPractice] = useState(() => { try { return localStorage.getItem('aac_practice') === '1'; } catch { return false; } });
-  const [choiceN, setChoiceN] = useState(() => { try { return parseInt(localStorage.getItem('aac_choice_n') || '0', 10) || 0; } catch { return 0; } });
+  const [choiceNRaw, setChoiceNRaw] = useState(() => { try { return parseInt(localStorage.getItem('aac_choice_n') || '0', 10) || 0; } catch { return 0; } });
   const [tries, setTries] = useState({ wrong: [], solved: false });
   const [score, setScore] = useState({});
   const [frameBy, setFrameBy] = useState({}); // 답하는 방법(낱말 0 / 문장 2칸 / 3칸), 판마다
@@ -5654,7 +5658,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   const advanceTimer = useRef(null);
   useEffect(() => { try { localStorage.setItem('aac_sort_many', sortMany ? '1' : '0'); } catch {} }, [sortMany]);
   useEffect(() => { try { localStorage.setItem('aac_practice', practice ? '1' : '0'); } catch {} }, [practice]);
-  useEffect(() => { try { localStorage.setItem('aac_choice_n', String(choiceN)); } catch {} }, [choiceN]);
+  useEffect(() => { try { localStorage.setItem('aac_choice_n', String(choiceNRaw)); } catch {} }, [choiceNRaw]);
   useEffect(() => { setStoryPage(0); setSentence([]); setQOn([]); setTextShown(false); setTries({ wrong: [], solved: false }); setScore({}); setMissCount({}); setShowResult(false); setPicked(false); }, [activeId]);
   useEffect(() => () => { if (advanceTimer.current) clearTimeout(advanceTimer.current); }, []);
   useEffect(() => { setSentence([]); setQOn([]); setTextShown(false); setTries({ wrong: [], solved: false }); setFrameFill([]); setFrameMsg(''); setMoreMsg(''); setNextFill(null); }, [storyPage, activeId]);
@@ -6034,6 +6038,15 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   const favIds = (curKid && Array.isArray(curKid.fav)) ? curKid.fav : [];
   const favBoards = favIds.map(id => boards.find(b => b.id === id) || builtins.find(b => b.id === id && !b.unlisted)).filter(Boolean);
   const isFav = !!(activeId && favIds.includes(activeId));
+  // 아이마다 판 설정 (보기 수 n · 답하는 방법 frame · 색 힌트 hint)
+  const setKS = (boardId, patch) => {
+    if (!curKid || !boardId) return;
+    saveKids(kids.map(k => k.id === curKid.id ? { ...k, set: { ...(k.set || {}), [boardId]: { ...((k.set || {})[boardId] || {}), ...patch } } } : k));
+  };
+  const ks = (curKid && board) ? (curKid.set || {})[board.id] : null;
+  const choiceN = (ks && ks.n !== undefined) ? ks.n : choiceNRaw;
+  const setChoiceN = (v) => { if (curKid && board) setKS(board.id, { n: v }); else setChoiceNRaw(v); };
+  const setAppMode = (m) => { setAppModeRaw(m); try { localStorage.setItem('aac_appmode', m); } catch {} setMode('use'); setMenuOpen(false); setHomeStep(curKid ? 'favs' : 'kids'); setHome(true); };
   const toggleFav = () => {
     if (!curKid || !activeId) return;
     const next = isFav ? favIds.filter(x => x !== activeId) : [...favIds, activeId];
@@ -6152,15 +6165,15 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   const kindOf = (label) => ((board?.frameWho || []).some(w => w.label === label) ? 'who' : (board?.kinds ? board.kinds[label] : undefined));
   const frameN = (() => {
     if (!board?.frame) return 0;
-    const v = frameBy[board.id] ?? (() => { try { return parseInt(localStorage.getItem('aac_frame:' + board.id) || '0', 10) || 0; } catch { return 0; } })();
+    const v = (ks && ks.frame !== undefined) ? ks.frame : (frameBy[board.id] ?? (() => { try { return parseInt(localStorage.getItem('aac_frame:' + board.id) || '0', 10) || 0; } catch { return 0; } })());
     return board.frame[v] ? v : 0;
   })();
-  const setFrameN = (v) => { if (!board) return; setFrameBy(prev => ({ ...prev, [board.id]: v })); try { localStorage.setItem('aac_frame:' + board.id, String(v)); } catch {} setFrameFill([]); setFrameMsg(''); setTries({ wrong: [], solved: false }); };
+  const setFrameN = (v) => { if (!board) return; if (curKid) setKS(board.id, { frame: v }); setFrameBy(prev => ({ ...prev, [board.id]: v })); try { localStorage.setItem('aac_frame:' + board.id, String(v)); } catch {} setFrameFill([]); setFrameMsg(''); setTries({ wrong: [], solved: false }); };
   const frameSlots = (practiceOn && !board?.sort && frameN && board?.frame?.[frameN]) ? board.frame[frameN] : null;
   // 문장 틀 색 힌트 (판마다 기억): 끄면 색·이름표·흐리게 없이, 순서가 틀려도 틀림으로 셈
   const [frameHintBy, setFrameHintBy] = useState({});
-  const frameHint = !board ? true : (frameHintBy[board.id] ?? (() => { try { return localStorage.getItem('aac_framehint:' + board.id) !== '0'; } catch { return true; } })());
-  const setFrameHint = (on) => { if (!board) return; setFrameHintBy(prev => ({ ...prev, [board.id]: on })); try { localStorage.setItem('aac_framehint:' + board.id, on ? '1' : '0'); } catch {} setFrameFill([]); setFrameMsg(''); setTries({ wrong: [], solved: false }); };
+  const frameHint = !board ? true : (ks && ks.hint !== undefined) ? ks.hint : (frameHintBy[board.id] ?? (() => { try { return localStorage.getItem('aac_framehint:' + board.id) !== '0'; } catch { return true; } })());
+  const setFrameHint = (on) => { if (!board) return; if (curKid) setKS(board.id, { hint: on }); setFrameHintBy(prev => ({ ...prev, [board.id]: on })); try { localStorage.setItem('aac_framehint:' + board.id, on ? '1' : '0'); } catch {} setFrameFill([]); setFrameMsg(''); setTries({ wrong: [], solved: false }); };
   const hintOff = !!frameSlots && !frameHint;
   const nextKind = frameSlots && frameFill.length < frameSlots.length ? frameSlots[frameFill.length] : null;
   const slotTarget = (k) => {
@@ -6260,9 +6273,14 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
           </>)}
           {hasAnswers && practice && scoreN > 0 && !showResult && doneN >= targetPages.length && <button onClick={() => setShowResult(true)} className="text-xs underline text-stone-500 whitespace-nowrap">결과 보기</button>}
         </span>
-        {canSet && (
+        {canSet && appMode === 'prep' && (
           <button onClick={() => setShowPracSet(true)} className="rounded-full border border-stone-300 bg-white px-3 py-1 font-bold text-stone-700 flex items-center gap-1 flex-none">
             <Settings2 className="w-4 h-4" /> 설정
+          </button>
+        )}
+        {appMode === 'class' && hasAnswers && practice && (
+          <button onClick={() => restartPractice()} className="rounded-full border border-stone-300 bg-white px-3 py-1 font-bold text-stone-700 flex items-center gap-1 flex-none">
+            <RotateCw className="w-4 h-4" /> 처음부터
           </button>
         )}
       </div>
@@ -6780,7 +6798,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
           <div className="flex items-center gap-2">
             <button onClick={() => setHomeStep('kids')} className="flex items-center gap-1 text-sm font-bold text-stone-500 px-2 py-1.5 rounded-lg hover:bg-stone-100"><ChevronLeft className="w-4 h-4" /> 아이</button>
             <b className="text-xl text-stone-900 truncate">{curKid.name}</b>
-            <button onClick={removeKid} className="ml-auto flex-none flex items-center gap-1 text-xs text-stone-500 px-2 py-1.5 rounded-lg border border-stone-200 hover:bg-stone-50"><X className="w-3.5 h-3.5" /> 아이 빼기</button>
+            {appMode === 'prep' && <button onClick={removeKid} className="ml-auto flex-none flex items-center gap-1 text-xs text-stone-500 px-2 py-1.5 rounded-lg border border-stone-200 hover:bg-stone-50"><X className="w-3.5 h-3.5" /> 아이 빼기</button>}
           </div>
           <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
             {fb.map(b => { const th = boardThumb(b); return (
@@ -6791,11 +6809,12 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
                 <b className="text-sm text-stone-800 leading-snug break-keep">{b.name}</b>
               </button>
             ); })}
-            <button onClick={openPicker} className="rounded-2xl border-2 border-dashed border-stone-300 bg-white p-2 flex flex-col items-center justify-center gap-1.5 text-stone-500 min-h-[150px] hover:border-pink-300">
+            {appMode === 'prep' && <button onClick={openPicker} className="rounded-2xl border-2 border-dashed border-stone-300 bg-white p-2 flex flex-col items-center justify-center gap-1.5 text-stone-500 min-h-[150px] hover:border-pink-300">
               <Search className="w-6 h-6" /><b className="text-sm">다른 판 찾기</b>
-            </button>
+            </button>}
           </div>
-          {!fb.length && <p className="text-sm text-stone-500 text-center">아직 {curKid.name} 자주 쓰는 판이 없어요. ‘다른 판 찾기’에서 판을 열고 ☰ 메뉴의 ☆을 눌러 넣어요.</p>}
+          {!fb.length && appMode === 'class' && <p className="text-sm text-stone-500 text-center">아직 {curKid.name} 판이 없어요. 위의 🛠 준비에서 판을 넣어 주세요.</p>}
+          {!fb.length && appMode === 'prep' && <p className="text-sm text-stone-500 text-center">아직 {curKid.name} 자주 쓰는 판이 없어요. ‘다른 판 찾기’에서 판을 열고 ☰ 메뉴의 ☆을 눌러 넣어요.</p>}
         </div>
       );
     }
@@ -6811,11 +6830,11 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
               <span className="text-xs text-stone-500">자주 쓰는 판 {kidFavs(k).length}개</span>
             </button>
           ))}
-          <button onClick={() => onKidChange('__add__')}
+          {appMode === 'prep' && <button onClick={() => onKidChange('__add__')}
             className="rounded-2xl border-2 border-dashed border-stone-300 bg-white py-4 px-2 flex flex-col items-center justify-center gap-1.5 text-stone-500 hover:border-pink-300">
             <span className="w-16 h-16 rounded-full flex items-center justify-center text-2xl font-black bg-stone-100">+</span>
             <b className="text-base">아이 추가</b>
-          </button>
+          </button>}
           <button onClick={() => { setKidId('all'); setHome(false); if (!activeId) openPicker(); }}
             className="rounded-2xl border-2 border-stone-200 bg-white py-4 px-2 flex flex-col items-center justify-center gap-1.5 text-stone-600 hover:border-pink-300">
             <span className="w-16 h-16 rounded-full flex items-center justify-center bg-stone-100"><Search className="w-7 h-7" /></span>
@@ -6827,15 +6846,123 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     );
   };
 
+  // 준비: ✏️ 그림을 누른 판이 열리면 고치기 (기본 판이면 복사 묻기)
+  useEffect(() => {
+    if (!pendingEdit || !board || board.id !== pendingEdit || !board.cells) return;
+    setPendingEdit(null);
+    if (board.builtin) { if (safeConfirm('기본 판은 그대로 두고, 이 아이 판으로 복사해서 고쳐요.\n복사할까요?')) copyBuiltin(); }
+    else setMode('edit');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingEdit, board?.id, board?.cells]);
+  // ----- 🛠 준비 첫 화면: 아이 고르기 → 그 아이 판 목록(설정 · 그림 바꾸기 · 빼기) -----
+  const fullBoard = (id) => boards.find(x => x.id === id) || builtinMap[id] || builtins.find(x => x.id === id) || null;
+  const ksSummary = (s, b) => {
+    const p = [];
+    p.push(s && s.n ? `보기 ${s.n}개` : '보기 전체');
+    if (b?.frame) { const f = s && s.frame !== undefined ? s.frame : 0; p.push(f ? `문장으로${s && s.hint === false ? ' · 힌트 없이' : ' · 색 힌트'}` : '낱말로'); }
+    return p.join(' · ');
+  };
+  const openPrepEdit = (id) => { setActiveId(id); setMode('use'); setHome(false); setPendingEdit(id); const b = builtins.find(x => x.id === id); if (b && !b.cells) ensureBuiltin(id); };
+  const renderPrep = () => {
+    const fb = curKid ? kidFavs(curKid) : [];
+    const sb = prepSet ? fullBoard(prepSet) : null;
+    const s = (curKid && prepSet) ? ((curKid.set || {})[prepSet] || {}) : {};
+    const chipS = (on) => on ? { borderColor: BOARD_PINK, background: '#FDEEF2', color: '#9D3B56' } : { borderColor: '#E7E1E3', background: '#fff', color: '#44403C' };
+    return (
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {kids.map((k, i) => (
+            <button key={k.id} onClick={() => setKidId(k.id)} className="flex items-center gap-1.5 rounded-full border-2 pl-1 pr-3 py-1 font-bold text-sm"
+              style={curKid && curKid.id === k.id ? { borderColor: BOARD_PINK, background: '#FDEEF2' } : { borderColor: '#E7E1E3', background: '#fff' }}>
+              <span className="w-7 h-7 rounded-full flex items-center justify-center text-white text-sm font-black" style={{ background: KID_COLORS[i % KID_COLORS.length] }}>{(k.name || '?').slice(0, 1)}</span>{k.name}
+            </button>
+          ))}
+          <button onClick={() => onKidChange('__add__')} className="rounded-full border-2 border-dashed border-stone-300 px-3 py-1.5 text-sm font-bold text-stone-500 bg-white">+ 아이 추가</button>
+        </div>
+        {!curKid ? (
+          <p className="text-sm text-stone-500 rounded-xl bg-white border border-stone-200 p-4 text-center">위에서 아이를 고르면 그 아이 판을 준비할 수 있어요.</p>
+        ) : (<>
+          <b className="block text-lg text-stone-900">{curKid.name} 판 준비</b>
+          <div className="space-y-2">
+            {fb.map(b => { const th = boardThumb(b); return (
+              <div key={b.id} className="flex items-center gap-2 rounded-2xl border-2 border-stone-200 bg-white p-2">
+                <button onClick={() => { setActiveId(b.id); setMode('use'); setHome(false); }} className="flex items-center gap-2 flex-1 min-w-0 text-left">
+                  {th ? <img src={th} alt="" className="w-16 h-12 object-contain rounded-lg bg-white flex-none" draggable={false} />
+                    : <span className="w-16 h-12 rounded-lg flex items-center justify-center flex-none" style={{ background: '#FDEEF2', color: BOARD_PINK }}><FolderOpen className="w-5 h-5" /></span>}
+                  <span className="min-w-0"><b className="block text-sm text-stone-800 leading-snug break-keep">{b.name}</b>
+                    <span className="block text-xs font-bold" style={{ color: '#2E9E5B' }}>{ksSummary((curKid.set || {})[b.id], fullBoard(b.id))}</span></span>
+                </button>
+                <span className="flex flex-wrap justify-end gap-1 flex-none">
+                  <button onClick={() => { setPrepSet(b.id); if (b.builtin && !b.cells) ensureBuiltin(b.id); }} className="rounded-lg border border-stone-300 px-2 py-1 text-xs font-bold bg-white">⚙️ 설정</button>
+                  <button onClick={() => openPrepEdit(b.id)} className="rounded-lg border border-stone-300 px-2 py-1 text-xs font-bold bg-white">✏️ 그림</button>
+                  <button onClick={() => { if (safeConfirm(`'${b.name}'을(를) ${curKid.name} 판에서 뺄까요?\n판은 지워지지 않아요.`)) saveKids(kids.map(k => k.id === curKid.id ? { ...k, fav: (k.fav || []).filter(x => x !== b.id) } : k)); }}
+                    className="rounded-lg border border-stone-300 px-2 py-1 text-xs font-bold bg-white" aria-label="이 아이 판에서 빼기">✕</button>
+                </span>
+              </div>
+            ); })}
+          </div>
+          <button onClick={openPicker} className="w-full rounded-2xl border-2 border-dashed py-3 font-black" style={{ borderColor: BOARD_PINK, color: BOARD_PINK, background: '#fff' }}>＋ {curKid.name} 판 넣기</button>
+        </>)}
+        <div className="flex flex-wrap gap-2 pt-2 border-t border-stone-200">
+          <button onClick={() => setShowVoice(true)} className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-sm font-bold flex items-center gap-1"><Volume2 className="w-4 h-4" /> 목소리</button>
+          <button onClick={addBoard} className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-sm font-bold flex items-center gap-1"><Plus className="w-4 h-4" /> 새 판 만들기</button>
+          <button onClick={() => { setKidId('all'); openPicker(); }} className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-sm font-bold flex items-center gap-1"><Search className="w-4 h-4" /> 모든 판 보기</button>
+          {curKid && <button onClick={removeKid} className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-sm font-bold flex items-center gap-1 text-stone-500"><X className="w-4 h-4" /> {curKid.name} 아이 목록에서 빼기</button>}
+          {isAdmin && <button onClick={() => setShowBuiltinUpload(true)} className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-sm font-bold flex items-center gap-1" style={{ color: '#993556' }}><Shield className="w-4 h-4" /> 기본 판 올리기</button>}
+        </div>
+        {prepSet && curKid && (
+          <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-3" onClick={() => setPrepSet(null)}>
+            <div className="bg-white rounded-2xl w-full max-w-md p-5 space-y-1" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="아이 판 설정">
+              <b className="block text-lg text-stone-900">⚙️ {sb?.name || ''}</b>
+              <p className="text-xs text-stone-500 pb-2">{curKid.name}에게만 적용돼요</p>
+              <div className="flex flex-wrap items-center gap-2 py-2 border-t border-stone-100">
+                <span className="w-24 text-sm font-bold">보기 수</span>
+                {[2, 3, 4, 5, 0].map(n => <button key={n} onClick={() => setKS(prepSet, { n })} className="rounded-full border-2 px-3 py-1 text-sm font-bold" style={chipS((s.n || 0) === n)}>{n ? `${n}개` : '전체'}</button>)}
+              </div>
+              {sb?.frame && (
+                <div className="flex flex-wrap items-center gap-2 py-2 border-t border-stone-100">
+                  <span className="w-24 text-sm font-bold">답하는 방법</span>
+                  {[[0, '낱말로'], ...[2, 3].filter(n => sb.frame[n]).map(n => [n, `문장으로 (${n}칸)`])].map(([v, l]) => (
+                    <button key={v} onClick={() => setKS(prepSet, { frame: v })} className="rounded-full border-2 px-3 py-1 text-sm font-bold" style={chipS((s.frame || 0) === v)}>{l}</button>
+                  ))}
+                </div>
+              )}
+              {sb?.frame && (s.frame || 0) > 0 && (
+                <div className="flex flex-wrap items-center gap-2 py-2 border-t border-stone-100">
+                  <span className="w-24 text-sm font-bold">색 힌트</span>
+                  {[[true, '색·이름 보이기'], [false, '힌트 없이']].map(([v, l]) => (
+                    <button key={l} onClick={() => setKS(prepSet, { hint: v })} className="rounded-full border-2 px-3 py-1 text-sm font-bold" style={chipS((s.hint !== false) === v)}>{l}</button>
+                  ))}
+                </div>
+              )}
+              {!sb?.cells && <p className="text-xs text-stone-400">판을 불러오는 중…</p>}
+              <button onClick={() => setPrepSet(null)} className="w-full mt-3 rounded-xl py-2.5 font-black text-white" style={{ background: BOARD_PINK }}>다 했어요</button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   if (!loaded) {
     return <div className="py-16 text-center text-stone-500 text-sm">판을 불러오는 중…</div>;
   }
 
   return (
     <div className="space-y-3">
-      {home && mode === 'use' ? renderHome() : (<>
+      <div className="flex rounded-2xl border border-stone-200 bg-white overflow-hidden">
+        {[['class', '🎒 수업'], ['prep', '🛠 준비']].map(([m, l]) => (
+          <button key={m} onClick={() => setAppMode(m)} aria-pressed={appMode === m}
+            className="flex-1 py-2.5 font-black text-base border-b-[3px]" style={appMode === m ? { borderColor: BOARD_PINK, color: '#292524' } : { borderColor: 'transparent', color: '#A8A29E' }}>{l}</button>
+        ))}
+      </div>
+      {home && mode === 'use' ? (appMode === 'prep' ? renderPrep() : renderHome()) : (<>
       {/* 위 도구 줄: 판 이름 · 아이 · 크게 보기 · ☰ */}
       <div className="flex items-center gap-2">
+        {appMode === 'class' && curKid ? (<>
+        <button onClick={() => { setMode('use'); setHomeStep('favs'); setHome(true); }} className="flex-none flex items-center gap-1 rounded-xl border border-stone-300 bg-white px-2.5 py-2 text-sm font-bold text-stone-700"><ChevronLeft className="w-4 h-4" />{curKid.name}</button>
+        <b className="flex-1 min-w-0 truncate text-stone-800">{board ? board.name : ''}</b>
+        </>) : (<>
         <button onClick={() => { setPickQ(''); setPickArea(null); setShowPicker(true); }}
           className="flex-1 min-w-0 flex items-center gap-2 rounded-xl border-2 bg-white pl-1.5 pr-2.5 py-1 text-left" style={{ borderColor: BOARD_PINK }} aria-haspopup="dialog">
           {(() => { const th = board?.thumb || (board && (board.cells || []).map((c, i) => cellView(c, i).image).find(Boolean)); return th
@@ -6848,10 +6975,11 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
           className="flex-none border border-stone-300 rounded-full px-2.5 py-1.5 text-sm font-bold bg-white text-stone-700 max-w-[6rem] sm:max-w-[9rem] truncate">
           {curKid ? curKid.name : '모든 아이'} ▾
         </button>
+        </>)}
         {board && mode === 'use' && (
           <button onClick={() => { setMode('use'); setBig(true); }} className="flex-none w-10 h-10 rounded-xl border border-stone-300 bg-white flex items-center justify-center text-stone-700" aria-label="크게 보기" title="크게 보기"><Maximize2 className="w-4 h-4" /></button>
         )}
-        <div className="relative flex-none">
+        {appMode === 'prep' && <div className="relative flex-none">
           <button onClick={() => setMenuOpen(o => !o)} aria-expanded={menuOpen} aria-label="메뉴" title="메뉴"
             className={`w-10 h-10 rounded-xl border flex items-center justify-center text-stone-700 ${menuOpen ? 'bg-stone-100 border-stone-400' : 'bg-white border-stone-300'}`}>
             <Menu className="w-5 h-5" />
@@ -6873,7 +7001,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
               {isAdmin && <button onClick={() => setShowBuiltinUpload(true)} className="w-full px-3 py-2 rounded-lg hover:bg-stone-50 flex items-center gap-2" style={{ color: '#993556' }}><Shield className="w-4 h-4" /> 기본 판 올리기</button>}
             </div>
           </>)}
-        </div>
+        </div>}
       </div>
 
       {!board ? (
