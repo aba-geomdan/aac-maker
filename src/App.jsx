@@ -6123,14 +6123,18 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   const shownIdx = useMemo(() => {
     if (!practiceOn || !choiceN || board?.sort || pageCellsNow) return null;
     const cells = useCells || board?.cells || [];
+    // 문장 틀 판: 틀의 모든 자리 정답(예: '아파요')은 늘 보여 줌
+    const keep = frameSlots ? new Set(frameSlots.flatMap(k => slotTarget(k) || [])) : answerSet;
     const ans = [], rest = [];
-    cells.forEach((c, i) => { if (pageShow && !pageShow.has(i)) return; const l = cellView(c, i).label; if (!l) return; (answerSet.has(l) ? ans : rest).push(i); });
+    cells.forEach((c, i) => { if (pageShow && !pageShow.has(i)) return; const l = cellView(c, i).label; if (!l) return; (keep.has(l) ? ans : rest).push(i); });
     let seed = (pIdx + 1) * 9301 + String(board?.id || '').length * 49297;
     const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
     const mixed = rest.map(i => [rnd(), i]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
-    return new Set([...ans, ...mixed.slice(0, Math.max(0, choiceN - ans.length))]);
+    // 보기 수는 고를 낱말 칸만 셈 (문장 틀의 '아파요' 같은 칸은 빼고 셈)
+    const counted = frameSlots ? ans.filter(i => (pageAnswers || []).includes(cellView(cells[i], i).label)).length : ans.length;
+    return new Set([...ans, ...mixed.slice(0, Math.max(0, choiceN - counted))]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [practiceOn, choiceN, pIdx, useCells, board?.id, (pageAnswers || []).join('|')]);
+  }, [practiceOn, choiceN, pIdx, useCells, board?.id, (pageAnswers || []).join('|'), frameN]);
   // 정답 연습 때는 칸 자리를 쪽마다 섞어서 보여 줌 (정답이 늘 같은 자리에 오지 않게)
   const practiceOrder = useMemo(() => {
     if (!practiceOn || board?.sort) return null;
