@@ -5768,6 +5768,10 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     if (board.nextBox) b.nextBox = true;
     if (Array.isArray(board.cellSets) && board.cellSets.length) { b.cellSets = JSON.parse(JSON.stringify(board.cellSets)); b.cellSetDefault = board.cellSetDefault || 0; }
     b.hidden = JSON.parse(JSON.stringify(board.hidden || {}));
+    if (curKid && favIds.includes(board.id)) {
+      b.name = `${board.name} (${curKid.name})`;
+      saveKids(kids.map(k => k.id === curKid.id ? { ...k, fav: (k.fav || []).map(x => x === board.id ? b.id : x) } : k));
+    }
     setBoards(prev => [...prev, b]);
     setActiveId(b.id);
     setMode('edit');
@@ -6760,7 +6764,12 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
 
   // ----- 아이별 첫 화면: 아이 고르기 → 그 아이 자주 쓰는 판 -----
   const KID_COLORS = ['#5B8DEF', '#E58FA4', '#3D8B5A', '#E0A100', '#8E6BD1', '#E07A2E', '#2FA4A9', '#C25A86'];
-  const boardThumb = (b) => b?.thumb || (b && !b.builtin ? (b.cells || []).map(c => (c.cardId ? cardMap[c.cardId]?.image : c.image)).find(Boolean) : '') || '';
+  const boardThumb = (b) => b?.thumb || (b && !b.builtin ? (b.cells || []).map(c => (c.cardId ? cardMap[c.cardId]?.image : c.image)).find(Boolean) : '') || (() => {
+    // 기본 판에서 복사한 판: 원래 기본 판의 그림을 씀
+    const r = b && !b.builtin ? [...(b.pages || []).map(pg => pg.pageRef), ...(b.cells || []).map(c => c.ref)].find(Boolean) : '';
+    const src = r ? String(r).split('#')[0] : '';
+    return src ? (builtins.find(x => x.id === src)?.thumb || '') : '';
+  })() || '';
   const kidFavs = (k) => (Array.isArray(k?.fav) ? k.fav : []).map(id => boards.find(b => b.id === id) || builtins.find(b => b.id === id && !b.unlisted)).filter(Boolean);
   const openPicker = () => { setPickQ(''); setPickArea(null); setPickGrp(undefined); setPickVar(null); setShowPicker(true); };
   const renderHome = () => {
@@ -7083,11 +7092,18 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
         const q = pickQ.trim();
         const close = () => setShowPicker(false);
         const choose = (id) => { setActiveId(id); setMode('use'); setHome(false); close(); };
+        const toggleKidFav = (id) => {
+          if (!curKid) return;
+          const cur = Array.isArray(curKid.fav) ? curKid.fav : [];
+          saveKids(kids.map(k => k.id === curKid.id ? { ...k, fav: cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id] } : k));
+        };
         const Card = ({ b, label }) => {
           const th = b.thumb || (b.builtin ? '' : (b.cells || []).map((c, i) => (c.cardId ? cardMap[c.cardId]?.image : c.image)).find(Boolean));
+          const inFav = !!curKid && favIds.includes(b.id);
           return (
-            <button onClick={() => choose(b.id)} className="flex items-center gap-2 rounded-xl border-2 bg-white p-1.5 text-left min-w-0"
+            <div className="flex items-center gap-1 rounded-xl border-2 bg-white min-w-0 pr-1.5"
               style={b.id === activeId ? { borderColor: BOARD_PINK, background: '#FDEEF2' } : { borderColor: '#E7E1E3' }}>
+            <button onClick={() => choose(b.id)} className="flex-1 flex items-center gap-2 p-1.5 text-left min-w-0">
               {th ? <img src={th} alt="" className="w-11 h-11 rounded-lg object-contain bg-white border border-stone-200 flex-none" draggable={false} />
                 : <span className="w-11 h-11 rounded-lg flex items-center justify-center flex-none border border-stone-200" style={{ background: '#FDEEF2', color: BOARD_PINK }}><FolderOpen className="w-5 h-5" /></span>}
               <span className="min-w-0">
@@ -7098,9 +7114,17 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
                 </span>}
               </span>
             </button>
+            {curKid && (
+              <button onClick={() => toggleKidFav(b.id)} aria-pressed={inFav} aria-label={inFav ? `${curKid.name} 판에서 빼기` : `${curKid.name} 판에 넣기`}
+                className="flex-none rounded-lg border-2 px-2 py-1 text-xs font-black whitespace-nowrap"
+                style={inFav ? { background: '#2E9E5B', borderColor: '#2E9E5B', color: '#fff' } : { background: '#fff', borderColor: BOARD_PINK, color: BOARD_PINK }}>
+                {inFav ? '✓ 넣음' : '＋ 넣기'}
+              </button>
+            )}
+            </div>
           );
         };
-        const grid = (list) => <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>{list.map(b => <Card key={b.id} b={b} />)}</div>;
+        const grid = (list) => <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${curKid ? 220 : 150}px, 1fr))` }}>{list.map(b => <Card key={b.id} b={b} />)}</div>;
         // 묶음 하나 = 카드 하나. 나의 하루 4가지(여아/남아 · 그림/실사)는 한 묶음으로 합침
         const DAY = [['여아 그림', '나의 하루 · 여아 그림 (이어짐)'], ['여아 실사', '나의 하루 · 여아 실사 (이어짐)'], ['남아 그림', '나의 하루 · 남아 그림 (이어짐)'], ['남아 실사', '나의 하루 · 남아 실사 (이어짐)']];
         const isDay = (g) => DAY.some(d => d[1] === g);
@@ -7148,7 +7172,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
                 style={g === curVar ? { borderColor: BOARD_PINK, background: '#FDEEF2', color: '#2B2326' } : { borderColor: '#E7E1E3', background: '#fff', color: '#5B5054' }}>{l}</button>
             ))}</div>}
             <div className="mt-2.5">{day
-              ? <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>{shown.map(b => <Card key={b.id} b={b} label={(b.name || '').split(' · ').slice(0, -1).join(' · ') || b.name} />)}</div>
+              ? <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${curKid ? 220 : 150}px, 1fr))` }}>{shown.map(b => <Card key={b.id} b={b} label={(b.name || '').split(' · ').slice(0, -1).join(' · ') || b.name} />)}</div>
               : grid(shown)}</div>
           </>);
         } else if (q) {
