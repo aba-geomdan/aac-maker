@@ -5233,7 +5233,7 @@ const ChipImportModal = ({ categories, setCategories, setLibrary, onClose, onSav
 };
 
 // ----- 칸에 넣을 그림 고르기 창 -----
-const BoardCardPicker = ({ library, categories, cell, onPick, onClear, onLabel, onClose }) => {
+const BoardCardPicker = ({ library, categories, cell, onPick, onClear, onLabel, onClose, extra, title }) => {
   const [catId, setCatId] = useState('__all__');
   const [q, setQ] = useState('');
   const [label, setLabel] = useState(cell?.label || '');
@@ -5251,7 +5251,7 @@ const BoardCardPicker = ({ library, categories, cell, onPick, onClear, onLabel, 
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-3" onClick={onClose}>
       <div className="bg-white rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between px-5 py-3 border-b border-stone-200">
-          <h3 className="font-bold text-stone-900">칸 고치기</h3>
+          <h3 className="font-bold text-stone-900">{title || '칸 고치기'}</h3>
           <button onClick={onClose} className="p-1.5 rounded-md hover:bg-stone-100" aria-label="닫기"><X className="w-5 h-5" /></button>
         </div>
         <div className="px-5 pt-4 space-y-3">
@@ -5259,8 +5259,9 @@ const BoardCardPicker = ({ library, categories, cell, onPick, onClear, onLabel, 
             <span className="text-sm text-stone-600 flex-shrink-0">읽어 줄 말</span>
             <input value={label} onChange={(e) => { setLabel(e.target.value); setTouched(true); }} placeholder="예: 밴드 붙여 주세요"
               className="flex-1 border border-stone-300 rounded-lg px-3 py-1.5 text-sm" />
-            <button onClick={() => { onLabel(label.trim()); onClose(); }} className="px-3 py-1.5 rounded-lg border border-stone-300 text-sm">말만 바꾸기</button>
+            {onLabel && <button onClick={() => { onLabel(label.trim()); onClose(); }} className="px-3 py-1.5 rounded-lg border border-stone-300 text-sm">말만 바꾸기</button>}
           </div>
+          {extra}
           <div className="flex flex-wrap gap-1.5">
             <button onClick={() => setCatId('__all__')}
               className={`px-2.5 py-1 rounded-full text-xs border ${catId === '__all__' ? 'bg-stone-900 text-white border-stone-900' : 'border-stone-300 text-stone-600'}`}>전체</button>
@@ -5290,7 +5291,7 @@ const BoardCardPicker = ({ library, categories, cell, onPick, onClear, onLabel, 
           ))}
         </div>
         <div className="px-5 py-3 border-t border-stone-200 flex justify-between">
-          <button onClick={() => { onClear(); onClose(); }} className="px-3 py-2 rounded-lg border border-stone-300 text-sm text-red-600">칸 비우기</button>
+          {onClear ? <button onClick={() => { onClear(); onClose(); }} className="px-3 py-2 rounded-lg border border-stone-300 text-sm text-red-600">칸 비우기</button> : <span />}
           <button onClick={onClose} className="px-3 py-2 rounded-lg border border-stone-300 text-sm">닫기</button>
         </div>
       </div>
@@ -5758,6 +5759,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
       b.pages = (board.pages || []).map((pg, i) => ({ cardId: null, text: pg.text || '', questions: [...(pg.questions || [])], pageRef: `${board.id}#${i}`, ...(pg.sharedVideo ? { sharedVideo: pg.sharedVideo } : {}),
         ...(Array.isArray(pg.show) ? { show: [...pg.show] } : {}),
         ...(pg.answerAll ? { answerAll: true } : {}),
+        ...(Array.isArray(pg.answer) && pg.answer.length ? { answer: [...pg.answer] } : {}),
         ...(Array.isArray(pg.cells) && pg.cells.length ? { cells: pg.cells.map((c, j) => ({ label: c.label || '', ref: `${board.id}#p${i}.${j}`, ...(c.q !== undefined ? { q: c.q } : {}) })) } : {}) }));
       if (board.askFirst || ASK_FIRST_GROUPS.includes(board.group)) b.askFirst = true;
     }
@@ -5853,6 +5855,12 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   const frameTap = (label, image, i) => {
     const k = kindOf(label);
     if (!nextKind) { boardSpeak(label, rate); return; }
+    if (k !== nextKind && hintOff) {
+      // 순서만 틀림: 틀림으로 세되, 뒤에 쓸 칸이라 흐리게 하지 않음
+      boardSpeak(label, rate); setFrameMsg('다시 해 볼까요?');
+      setMissCount(prev => ({ ...prev, [pIdx]: (prev[pIdx] || 0) + 1 }));
+      return;
+    }
     if (k !== nextKind) { boardSpeak(label, rate); setFrameMsg(`${KIND_NAME[nextKind]} 칸(색이 같은 칸)을 찾아봐요`); return; }
     const tg = slotTarget(k);
     if (tg && !tg.includes(label)) {
@@ -5878,7 +5886,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   };
   const onCellClick = (i) => {
     if (!board) return;
-    if (mode === 'edit') { setPickIndex(i); return; }
+    if (mode === 'edit') { if (pageCellsNow) openPcEdit(i); else setPickIndex(i); return; }
     if (mode === 'hide') {
       updateBoard(b => {
         const cur = b.hidden?.[kidId] ?? b.hidden?.all ?? [];
@@ -5936,6 +5944,69 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   };
 
   const setCell = (i, patch) => updateBoard(b => ({ ...b, cells: b.cells.map((c, j) => j === i ? { ...c, ...patch } : c) }));
+  // 쪽마다 따로 있는 보기 칸 (복사한 판의 고치기 화면)
+  const [pcOpt, setPcOpt] = useState({ all: true, ans: false }); // 칸 고치기 창: 다른 쪽도 같이 / 이 칸이 정답
+  const [pcAsk, setPcAsk] = useState(null); // { title, note, buttons: [[글, 할 일]] }
+  const [pcAdd, setPcAdd] = useState(false); // 보기 더하기 그림 고르기 창
+  const pcLabel = (c, i) => (c ? cellView(c, i).label : '');
+  const pcOthers = (label) => (board?.pages || []).filter((pg, k) => k !== pIdx && (pg.cells || []).some((c, j) => pcLabel(c, j) === label)).length;
+  const openPcEdit = (i) => {
+    const cs = page?.cells || [];
+    const l = pcLabel(cs[i], i);
+    setPcOpt({ all: true, ans: Array.isArray(page?.answer) && page.answer.includes(l) });
+    setPickIndex(i);
+  };
+  // 칸 바꾸기: 지금 쪽 + (고르면) 같은 칸이 있는 다른 쪽. 정답 글자도 같이 바꿈
+  const savePcEdit = (i, patch) => {
+    const old = pcLabel((page?.cells || [])[i], i);
+    updateBoard(b => {
+      const ps = (b.pages || []).map((pg, k) => {
+        if (!Array.isArray(pg.cells)) return pg;
+        const here = k === pIdx;
+        if (!here && !(pcOpt.all && old)) return pg;
+        let hit = false;
+        const cells = pg.cells.map((c, j) => {
+          if (here ? j !== i : pcLabel(c, j) !== old) return c;
+          hit = true; return { ...c, ...patch };
+        });
+        if (!hit) return pg;
+        const nl = patch.label ?? old;
+        let answer = Array.isArray(pg.answer) ? pg.answer.map(a => (a === old && old ? nl : a)) : pg.answer;
+        if (here) {
+          const isA = (answer || []).includes(nl);
+          if (pcOpt.ans && !isA && nl) answer = [...(pg.answerAll ? (answer || []) : []), nl];
+          if (!pcOpt.ans && isA) answer = (answer || []).filter(a => a !== nl);
+        }
+        return { ...pg, cells, answer };
+      });
+      return { ...b, pages: ps };
+    });
+  };
+  const delPcCell = (i) => {
+    const cs = page?.cells || [];
+    const l = pcLabel(cs[i], i), n = pcOthers(l);
+    if (l && (page?.answer || []).includes(l)) { setPcAsk({ title: '정답 칸은 바로 뺄 수 없어요', note: "다른 칸을 눌러 '이 칸이 정답'으로 바꾼 뒤에 빼 주세요.", buttons: [['알겠어요', null]] }); return; }
+    if (cs.length <= 2) { setPcAsk({ title: '보기는 2개 이상 있어야 해요', buttons: [['알겠어요', null]] }); return; }
+    const one = () => updateBoard(b => ({ ...b, pages: (b.pages || []).map((pg, k) => k === pIdx ? { ...pg, cells: pg.cells.filter((_, j) => j !== i) } : pg) }));
+    const all = () => updateBoard(b => ({ ...b, pages: (b.pages || []).map((pg, k) => {
+      if (!Array.isArray(pg.cells)) return pg;
+      if (k === pIdx) return { ...pg, cells: pg.cells.filter((_, j) => j !== i) };
+      if ((pg.answer || []).includes(l) || pg.cells.length <= 2) return pg;
+      return { ...pg, cells: pg.cells.filter((c, j) => pcLabel(c, j) !== l) };
+    }) }));
+    setPcAsk({ title: `'${l || '빈 칸'}' 칸을 뺄까요?`, note: n ? `다른 ${n}쪽에도 이 칸이 있어요. 그 쪽에서 정답인 곳은 빼지 않아요.` : '',
+      buttons: [['그만두기', null], [`${pIdx + 1}쪽에서만`, one], ...(n && l ? [['모든 쪽에서', all]] : [])] });
+  };
+  const addPcCell = (card, label) => {
+    const cell = { cardId: card.id, ref: null, image: '', label: label || card.label || '' };
+    const one = () => updateBoard(b => ({ ...b, pages: (b.pages || []).map((pg, k) => k === pIdx ? { ...pg, cells: [...(pg.cells || []), cell] } : pg) }));
+    const all = () => updateBoard(b => ({ ...b, pages: (b.pages || []).map((pg, k) => {
+      if (!Array.isArray(pg.cells) || !pg.cells.length) return pg;
+      if (k !== pIdx && pg.cells.some((c, j) => pcLabel(c, j) === cell.label)) return pg;
+      return { ...pg, cells: [...pg.cells, cell] };
+    }) }));
+    setPcAsk({ title: `'${cell.label || '새 칸'}' 보기를 어디에 넣을까요?`, buttons: [['그만두기', null], [`${pIdx + 1}쪽에만`, one], ['모든 쪽에', all]] });
+  };
 
   const doPrint = () => {
     if (!board || !board.cells) return;
@@ -5994,7 +6065,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   }, [activeId, board?.pages]);
   const isStory = board?.kind === 'story';
   // 쪽마다 다른 답 칸(pages[].cells): 수업 화면에서는 그 쪽의 칸을 판 칸 대신 보여 줌
-  const pageCellsNow = (isStory && mode === 'use') ? (() => { const ps = board.pages || []; const pg = ps[Math.min(storyPage, Math.max(0, ps.length - 1))]; return Array.isArray(pg?.cells) && pg.cells.length ? pg.cells : null; })() : null;
+  const pageCellsNow = (isStory && (mode === 'use' || mode === 'edit')) ? (() => { const ps = board.pages || []; const pg = ps[Math.min(storyPage, Math.max(0, ps.length - 1))]; return Array.isArray(pg?.cells) && pg.cells.length ? pg.cells : null; })() : null;
   // 칸마다 질문 번호(q)가 있는 판: 질문을 누르면 그 질문의 답 칸만 보임 (아무것도 안 누르면 모두 보임)
   const qGroups = isStory && !!(pageCellsNow || board?.cells || []).some(c => c && Number.isInteger(c.q));
   // 질문이 여러 개인 판: 처음엔 첫 질문의 칸만 보임 (질문을 다 끄면 모든 칸)
@@ -6082,6 +6153,11 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   })();
   const setFrameN = (v) => { if (!board) return; setFrameBy(prev => ({ ...prev, [board.id]: v })); try { localStorage.setItem('aac_frame:' + board.id, String(v)); } catch {} setFrameFill([]); setFrameMsg(''); setTries({ wrong: [], solved: false }); };
   const frameSlots = (practiceOn && !board?.sort && frameN && board?.frame?.[frameN]) ? board.frame[frameN] : null;
+  // 문장 틀 색 힌트 (판마다 기억): 끄면 색·이름표·흐리게 없이, 순서가 틀려도 틀림으로 셈
+  const [frameHintBy, setFrameHintBy] = useState({});
+  const frameHint = !board ? true : (frameHintBy[board.id] ?? (() => { try { return localStorage.getItem('aac_framehint:' + board.id) !== '0'; } catch { return true; } })());
+  const setFrameHint = (on) => { if (!board) return; setFrameHintBy(prev => ({ ...prev, [board.id]: on })); try { localStorage.setItem('aac_framehint:' + board.id, on ? '1' : '0'); } catch {} setFrameFill([]); setFrameMsg(''); setTries({ wrong: [], solved: false }); };
+  const hintOff = !!frameSlots && !frameHint;
   const nextKind = frameSlots && frameFill.length < frameSlots.length ? frameSlots[frameFill.length] : null;
   const slotTarget = (k) => {
     const a = pageAnswers || [];
@@ -6226,6 +6302,13 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
               <Row label="답하는 방법">
                 {[[0, '낱말로'], ...[2, 3].filter(n => board.frame[n]).map(n => [n, `문장으로 (${n}칸)`])].map(([v, l]) => (
                   <button key={v} onClick={() => setFrameN(v)} aria-pressed={frameN === v} className="rounded-full border-2 px-3 py-1 text-sm font-bold" style={chip(frameN === v)}>{l}</button>
+                ))}
+              </Row>
+            )}
+            {hasAnswers && practice && board.frame && frameN > 0 && (
+              <Row label="색 힌트">
+                {[[true, '색·이름 보이기'], [false, '힌트 없이']].map(([v, l]) => (
+                  <button key={l} onClick={() => setFrameHint(v)} aria-pressed={frameHint === v} className="rounded-full border-2 px-3 py-1 text-sm font-bold" style={chip(frameHint === v)}>{l}</button>
                 ))}
               </Row>
             )}
@@ -6578,12 +6661,14 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
             const f = frameFill[j], col = KIND_COLOR[k], waiting = !f && k !== nextKind;
             return (
               <div key={j} className={`flex-1 min-w-0 rounded-xl border-[3px] px-1.5 sm:px-2 py-1.5 flex flex-col sm:flex-row items-center sm:items-center gap-1 sm:gap-2 text-center sm:text-left ${large ? 'min-h-[84px]' : 'min-h-[64px]'}`}
-                style={{ borderColor: col, borderStyle: waiting ? 'dashed' : 'solid', background: waiting ? '#fff' : col + '1F', opacity: waiting ? 0.55 : 1 }}>
-                <span className="rounded-full px-2 py-0.5 text-xs font-black text-white flex-none" style={{ background: col }}>{KIND_NAME[k]}</span>
+                style={hintOff
+                  ? { borderColor: f ? '#A8A29E' : '#D6D3D1', borderStyle: f || k === nextKind ? 'solid' : 'dashed', background: '#fff' }
+                  : { borderColor: col, borderStyle: waiting ? 'dashed' : 'solid', background: waiting ? '#fff' : col + '1F', opacity: waiting ? 0.55 : 1 }}>
+                {!hintOff && <span className="rounded-full px-2 py-0.5 text-xs font-black text-white flex-none" style={{ background: col }}>{KIND_NAME[k]}</span>}
                 {f ? (<>
                   {f.image && <img src={f.image} alt="" className={`object-contain rounded-md bg-white flex-none ${large ? 'w-14 h-14' : 'w-10 h-10 sm:w-11 sm:h-11'}`} draggable={false} />}
                   <b className={`text-stone-800 leading-tight break-keep ${large ? 'text-xl' : 'text-base sm:text-lg'}`}>{f.label}</b>
-                </>) : <span className="text-xs sm:text-sm text-stone-400 break-keep">{k === nextKind ? '여기에 넣어요' : ''}</span>}
+                </>) : <span className="text-xs sm:text-sm text-stone-400 break-keep">{k === nextKind && !hintOff ? '여기에 넣어요' : ''}</span>}
               </div>
             );
           })}
@@ -6604,8 +6689,8 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
         {whoCells.map((c, j) => (
           <button key={'who' + j} onClick={() => frameTap(c.label, c.image)}
             className="relative rounded-2xl border-[3px] bg-white flex flex-col p-1.5 pt-2.5 aspect-square items-center justify-center overflow-hidden transition active:scale-95"
-            style={{ borderColor: KIND_COLOR.who, opacity: nextKind && nextKind !== 'who' ? 0.35 : 1 }}>
-            <span className="absolute left-0 right-0 top-0 h-1.5" style={{ background: KIND_COLOR.who }} />
+            style={hintOff ? { borderColor: '#E7E5E4', borderWidth: 2 } : { borderColor: KIND_COLOR.who, opacity: nextKind && nextKind !== 'who' ? 0.35 : 1 }}>
+            {!hintOff && <span className="absolute left-0 right-0 top-0 h-1.5" style={{ background: KIND_COLOR.who }} />}
             {c.image && <img src={c.image} alt={c.label} className="w-full h-[72%] object-contain" draggable={false} />}
             <span className={`font-bold text-stone-800 leading-tight text-center ${large ? 'text-lg sm:text-2xl' : 'text-sm sm:text-base'}`}>{c.label}</span>
           </button>
@@ -6618,8 +6703,8 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
           if (sortMode && v.label && !sortOn.includes(v.label)) return null;
           const isAns = practiceOn && answerSet.has(v.label);
           const isFound = isAns && (tries.found || []).includes(v.label);
-          const kc = mode === 'use' && v.label ? KIND_COLOR[kindOf(v.label)] : null;
-          const frameDim = !!(frameSlots && nextKind && kindOf(v.label) !== nextKind);
+          const kc = mode === 'use' && v.label && !hintOff ? KIND_COLOR[kindOf(v.label)] : null;
+          const frameDim = !!(frameSlots && !hintOff && nextKind && kindOf(v.label) !== nextKind);
           const isWrong = practiceOn && !waitPick && !showResult && tries.wrong.includes(i);
           const empty = !v.image && !v.label;
           // 수업 화면: 숨긴 칸·빈 칸은 자리만 남김 (아이가 누를 것만 보이게)
@@ -6652,13 +6737,24 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
               )}
               </>)}
               {v.missing && mode === 'edit' && <span className="absolute top-1 left-1 text-[10px] text-red-500">그림 없음</span>}
+              {mode === 'edit' && pageCellsNow && v.label && (page?.answer || []).includes(v.label) && <span className="absolute top-1 left-1 text-[11px] font-bold text-white rounded px-1.5" style={{ background: '#2E9E5B' }}>정답</span>}
+              {mode === 'edit' && pageCellsNow && (
+                <span role="button" tabIndex={0} aria-label="이 보기 빼기" onClick={(e) => { e.stopPropagation(); delPcCell(i); }}
+                  className="absolute top-1 right-1 w-7 h-7 rounded-full bg-stone-600 text-white flex items-center justify-center"><X className="w-4 h-4" /></span>
+              )}
               {mode === 'hide' && (
                 <span className="absolute top-1 right-1 text-[11px] px-1.5 rounded bg-stone-100 text-stone-600">{v.hidden ? '숨김' : '보임'}</span>
               )}
             </button>
           );
         })}
+        {mode === 'edit' && pageCellsNow && (
+          <button onClick={() => setPcAdd(true)} className="rounded-2xl border-2 border-dashed border-stone-300 bg-white aspect-square flex flex-col items-center justify-center gap-1 text-stone-400 font-bold text-sm">
+            <Plus className="w-8 h-8" />보기 더하기
+          </button>
+        )}
       </div>
+      {mode === 'edit' && pageCellsNow && <p className="mt-2 text-xs text-stone-500">{pIdx + 1}쪽 보기 칸이에요. 칸을 누르면 그림·글자·정답을 바꾸고, ✕는 빼기예요.</p>}
     </>);
   };
 
@@ -6825,7 +6921,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
                   {[1, 2, 3, 4, 5, 6].map(n => <option key={n} value={n}>{n}칸</option>)}
                 </select>
               </label>
-              <span className="flex items-center gap-1">칸 수 {board.cells.length}
+              {!pageCellsNow && <span className="flex items-center gap-1">칸 수 {board.cells.length}
                 <button onClick={() => updateBoard(b => ({ ...b, cells: [...b.cells, { cardId: null, label: '' }] }))}
                   className="ml-1 w-7 h-7 rounded-md border border-stone-300 flex items-center justify-center" aria-label="칸 더하기"><Plus className="w-4 h-4" /></button>
                 <button onClick={() => {
@@ -6834,7 +6930,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
                   if ((last.cardId || last.label) && !safeConfirm('마지막 칸을 지울까요?')) return;
                   updateBoard(b => ({ ...b, cells: b.cells.slice(0, -1) }));
                 }} className="w-7 h-7 rounded-md border border-stone-300 flex items-center justify-center text-lg leading-none" aria-label="마지막 칸 빼기">−</button>
-              </span>
+              </span>}
               <label className="flex items-center gap-1.5">
                 <input type="checkbox" checked={board.showLabel !== false} onChange={(e) => updateBoard(b => ({ ...b, showLabel: e.target.checked }))} />
                 그림 밑 글자 보이기
@@ -6881,7 +6977,60 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
         </div>
       )}
 
-      {pickIndex !== null && board && (
+      {pickIndex !== null && board && pageCellsNow && mode === 'edit' && (() => {
+        const cs = page?.cells || [];
+        const c = cs[pickIndex] || {};
+        const l = pcLabel(c, pickIndex), n = pcOthers(l);
+        return (
+          <BoardCardPicker
+            library={library}
+            categories={categories}
+            title={`${pIdx + 1}쪽 보기 칸 고치기`}
+            cell={{ ...c, label: l }}
+            extra={(
+              <div className="flex flex-col gap-1.5 rounded-lg bg-stone-50 border border-stone-200 px-3 py-2 text-sm">
+                <label className="flex items-center gap-2"><input type="checkbox" checked={pcOpt.ans} onChange={(e) => setPcOpt(o => ({ ...o, ans: e.target.checked }))} /> 이 칸이 {pIdx + 1}쪽 정답</label>
+                {n > 0 && <label className="flex items-center gap-2"><input type="checkbox" checked={pcOpt.all} onChange={(e) => setPcOpt(o => ({ ...o, all: e.target.checked }))} /> 같은 칸이 있는 다른 {n}쪽도 같이 바꾸기</label>}
+              </div>
+            )}
+            onPick={(card, label) => savePcEdit(pickIndex, { cardId: card.id, ref: null, image: '', label: label || card.label || '' })}
+            onLabel={(label) => savePcEdit(pickIndex, { label })}
+            onClear={() => savePcEdit(pickIndex, { cardId: null, ref: null, image: '', label: '' })}
+            onClose={() => {
+              // 그림·글자는 그대로 두고 정답 표시만 바꾼 경우
+              const isA = Array.isArray(page?.answer) && page.answer.includes(l);
+              if (l && pcOpt.ans !== isA) updateBoard(b => ({ ...b, pages: (b.pages || []).map((pg, k) => k !== pIdx ? pg : { ...pg, answer: pcOpt.ans ? [...(pg.answerAll ? (pg.answer || []) : []), l] : (pg.answer || []).filter(a => a !== l) }) }));
+              setPickIndex(null);
+            }}
+          />
+        );
+      })()}
+      {pcAdd && board && (
+        <BoardCardPicker
+          library={library}
+          categories={categories}
+          title={`${pIdx + 1}쪽 보기 더하기`}
+          cell={{ label: '' }}
+          onPick={(card, label) => addPcCell(card, label)}
+          onClose={() => setPcAdd(false)}
+        />
+      )}
+      {pcAsk && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-3" onClick={() => setPcAsk(null)}>
+          <div className="bg-white rounded-2xl w-full max-w-sm p-5 space-y-3" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={pcAsk.title}>
+            <b className="block text-lg text-stone-900">{pcAsk.title}</b>
+            {pcAsk.note && <p className="text-sm text-stone-600 rounded-lg bg-stone-50 px-3 py-2">{pcAsk.note}</p>}
+            <div className="flex flex-wrap gap-2 pt-1">
+              {pcAsk.buttons.map(([t, fn], k) => (
+                <button key={k} onClick={() => { setPcAsk(null); if (fn) fn(); }}
+                  className="flex-1 min-w-[7rem] rounded-xl px-3 py-2.5 font-bold text-sm"
+                  style={fn ? { background: BOARD_PINK, color: '#fff' } : { background: '#F5F5F4', color: '#292524' }}>{t}</button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+      {pickIndex !== null && board && !(pageCellsNow && mode === 'edit') && (
         <BoardCardPicker
           library={library}
           categories={categories}
