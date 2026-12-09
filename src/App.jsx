@@ -5233,8 +5233,16 @@ const ChipImportModal = ({ categories, setCategories, setLibrary, onClose, onSav
 };
 
 // ----- 칸에 넣을 그림 고르기 창 -----
-const BoardCardPicker = ({ library, categories, cell, onPick, onClear, onLabel, onClose, extra, title }) => {
+const BoardCardPicker = ({ library, categories, cell, onPick, onClear, onLabel, onClose, extra, title, onPhoto }) => {
   const [catId, setCatId] = useState('__all__');
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const takePhoto = async (e) => {
+    const f = e.target.files?.[0]; e.target.value = '';
+    if (!f || !onPhoto || photoBusy) return;
+    setPhotoBusy(true);
+    try { const card = await onPhoto(f); if (card) { onPick(card, label.trim() || null); onClose(); } }
+    finally { setPhotoBusy(false); }
+  };
   const [q, setQ] = useState('');
   const [label, setLabel] = useState(cell?.label || '');
   const [touched, setTouched] = useState(false);
@@ -5261,6 +5269,17 @@ const BoardCardPicker = ({ library, categories, cell, onPick, onClear, onLabel, 
               className="flex-1 border border-stone-300 rounded-lg px-3 py-1.5 text-sm" />
             {onLabel && <button onClick={() => { onLabel(label.trim()); onClose(); }} className="px-3 py-1.5 rounded-lg border border-stone-300 text-sm">말만 바꾸기</button>}
           </div>
+          {onPhoto && (
+            <div className="flex flex-wrap gap-2">
+              <label className="flex-1 min-w-[9rem] flex items-center justify-center gap-1.5 rounded-xl border-2 px-3 py-2.5 font-black cursor-pointer" style={{ borderColor: BOARD_PINK, background: '#FDEEF2', color: '#9D3B56', opacity: photoBusy ? 0.5 : 1 }}>
+                📷 사진 올리기<input type="file" accept="image/*" className="hidden" onChange={takePhoto} disabled={photoBusy} />
+              </label>
+              <label className="flex-1 min-w-[9rem] flex items-center justify-center gap-1.5 rounded-xl border-2 px-3 py-2.5 font-black cursor-pointer" style={{ borderColor: BOARD_PINK, background: '#FDEEF2', color: '#9D3B56', opacity: photoBusy ? 0.5 : 1 }}>
+                📸 사진 찍기<input type="file" accept="image/*" capture="environment" className="hidden" onChange={takePhoto} disabled={photoBusy} />
+              </label>
+              {photoBusy && <p className="w-full text-center text-sm text-stone-500">사진 넣는 중…</p>}
+            </div>
+          )}
           {extra}
           <div className="flex flex-wrap gap-1.5">
             <button onClick={() => setCatId('__all__')}
@@ -5738,6 +5757,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     setActiveId(prev => (prev && (boards.some(b => b.id === prev) || bi.some(b => b.id === prev && !b.unlisted))) ? prev : (boards[0]?.id || bi.find(b => !b.unlisted)?.id || null));
   };
   const builtinMap = useMemo(() => { const m = {}; builtins.forEach(b => { m[b.id] = b; }); return m; }, [builtins]);
+  const boardEditRef = useRef(null);
   const updateBoard = (fn) => {
     if (!board) return;
     if (board.builtin) {
@@ -5747,7 +5767,11 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
       scheduleSave(nb);
       return;
     }
-    const nb = { ...fn(board), updatedAt: Date.now() };
+    // 같은 순간에 여러 번 고쳐도(예: 칸 더하기 + 쪽 칸) 앞에서 고친 것이 사라지지 않게 이어서 고침
+    const L = boardEditRef.current;
+    const base = L && L.from === board && L.value.id === board.id ? L.value : board;
+    const nb = { ...fn(base), updatedAt: Date.now() };
+    boardEditRef.current = { from: board, value: nb };
     setBoards(prev => prev.map(x => x.id === nb.id ? nb : x));
     scheduleSave(nb);
   };
@@ -5894,7 +5918,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   };
   const onCellClick = (i) => {
     if (!board) return;
-    if (mode === 'edit') { if (pageCellsNow) openPcEdit(i); else setPickIndex(i); return; }
+    if (mode === 'edit') { if (Date.now() - dragEndAt.current < 400) return; if (pageCellsNow) openPcEdit(i); else setPickIndex(i); return; }
     if (mode === 'hide') {
       updateBoard(b => {
         const cur = b.hidden?.[kidId] ?? b.hidden?.all ?? [];
@@ -5952,6 +5976,87 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   };
 
   const setCell = (i, patch) => updateBoard(b => ({ ...b, cells: b.cells.map((c, j) => j === i ? { ...c, ...patch } : c) }));
+  // 칸 순서·빼기·더하기 (판 전체 칸). ord = 새 자리마다 옛 칸 번호, -1 = 새 칸
+  // 쪽마다 보이는 칸(show)·숨긴 칸(hidden)·그림 묶음(cellSets)도 같이 옮김
+  const applyCellOrder = (ordIn) => updateBoard(b => {
+    const ord = typeof ordIn === 'function' ? ordIn(b) : ordIn;
+    if (!ord) return b;
+    const at = (old) => ord.indexOf(old);
+    const remap = (arr) => (Array.isArray(arr) ? arr.map(at).filter(k => k >= 0) : arr);
+    const out = { ...b, cells: ord.map(o => (o >= 0 ? b.cells[o] : { cardId: null, label: '' })) };
+    if (Array.isArray(b.pages)) out.pages = b.pages.map(pg => (Array.isArray(pg.show) ? { ...pg, show: remap(pg.show) } : pg));
+    if (b.hidden && typeof b.hidden === 'object') out.hidden = Object.fromEntries(Object.entries(b.hidden).map(([k, v]) => [k, remap(v)]));
+    if (Array.isArray(b.cellSets)) out.cellSets = b.cellSets.map(s => {
+      if (!s) return s;
+      if (Array.isArray(s.cells)) return { ...s, cells: ord.map(o => (o >= 0 ? s.cells[o] : { label: '' })) };
+      if (s.ref && builtinMap[s.ref]?.cells) { const rc = builtinMap[s.ref].cells; return { name: s.name, cells: ord.map(o => (o >= 0 && rc[o] ? { label: rc[o].label || '', ref: `${s.ref}#${o}` } : { label: '' })) }; }
+      return s;
+    });
+    return out;
+  });
+  const [newCellIdx, setNewCellIdx] = useState(null); // 방금 더한 칸 (그림 없이 닫으면 다시 뺌)
+  const addBoardCell = () => {
+    if (!board?.cells) return;
+    const n = board.cells.length;
+    applyCellOrder([...board.cells.keys(), -1]);
+    // 쪽마다 보이는 칸이 정해진 이야기 판이면 지금 쪽에 보이게
+    if (isStory && Array.isArray(page?.show)) updateBoard(b => ({ ...b, pages: b.pages.map((pg, k) => (k === pIdx && Array.isArray(pg.show) ? { ...pg, show: [...pg.show, n] } : pg)) }));
+    setNewCellIdx(n); setPickIndex(n);
+  };
+  const delBoardCell = (i) => {
+    const l = cellView(board.cells[i], i).label;
+    const ansPg = l ? (board.pages || []).map((pg, k) => ((pg.answer || []).includes(l) ? k + 1 : 0)).filter(Boolean) : [];
+    if (ansPg.length) { setPcAsk({ title: '정답 칸은 바로 뺄 수 없어요', note: `${ansPg.slice(0, 5).join(', ')}${ansPg.length > 5 ? ' …' : ''}쪽의 정답이에요. 그 쪽 정답을 먼저 바꿔 주세요.`, buttons: [['알겠어요', null]] }); return; }
+    if (board.cells.length <= 1) { setPcAsk({ title: '칸이 하나는 있어야 해요', buttons: [['알겠어요', null]] }); return; }
+    setPcAsk({ title: `'${l || '빈 칸'}' 칸을 뺄까요?`, note: '판에서 이 칸이 없어져요. (기본 판 원본은 그대로예요)',
+      buttons: [['그만두기', null], ['빼기', () => applyCellOrder([...board.cells.keys()].filter(k => k !== i))]] });
+  };
+  // 끌어서 순서 바꾸기 (⠿ 손잡이)
+  const [dragC, setDragC] = useState(null);
+  const dragRef = useRef(null);
+  const dragEndAt = useRef(0);
+  const startCellDrag = (e, i, list) => {
+    e.preventDefault(); e.stopPropagation();
+    const v = cellView(list[i], i);
+    const d = { from: i, ord: [...list.keys()], x: e.clientX, y: e.clientY, label: v.label, image: v.image };
+    dragRef.current = d; setDragC(d);
+    try { document.body.style.userSelect = 'none'; document.body.style.webkitUserSelect = 'none'; } catch (_) {}
+    const move = (ev) => {
+      const cur = dragRef.current; if (!cur) return;
+      let ord = cur.ord;
+      const el = document.elementFromPoint(ev.clientX, ev.clientY);
+      const t = el && el.closest ? el.closest('[data-cidx]') : null;
+      if (t) {
+        const to = +t.dataset.cidx;
+        if (to !== cur.from) { const pos = ord.indexOf(to); ord = ord.filter(k => k !== cur.from); ord.splice(pos, 0, cur.from); }
+      }
+      dragRef.current = { ...cur, ord, x: ev.clientX, y: ev.clientY }; setDragC(dragRef.current);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+      const cur = dragRef.current; dragRef.current = null; setDragC(null); dragEndAt.current = Date.now();
+      try { document.body.style.userSelect = ''; document.body.style.webkitUserSelect = ''; } catch (_) {}
+      if (!cur || cur.ord.every((o, k) => o === k)) return;
+      if (pageCellsNow) updateBoard(b => ({ ...b, pages: b.pages.map((pg, k) => (k === pIdx && Array.isArray(pg.cells) ? { ...pg, cells: cur.ord.map(o => pg.cells[o]) } : pg)) }));
+      else applyCellOrder(cur.ord);
+    };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+  };
+  // 칸 고치기 창의 사진 올리기: '내가 올린 사진' 묶음에 저장하고 그 칸에 넣음
+  const addPhotoCard = async (file) => {
+    try {
+      let cat = (categories || []).find(c => c.name === '내가 올린 사진');
+      if (!cat) {
+        cat = { id: `cat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, name: '내가 올린 사진', color: CATEGORY_COLORS[(categories || []).length % CATEGORY_COLORS.length] };
+        setCategories(prev => [...(prev || []), cat]);
+      }
+      const c = await imageFileToCanvas(file, 800);
+      const card = { id: newId(), image: c.toDataURL('image/jpeg', 0.85), originalImage: null, label: '', categoryId: cat.id };
+      if (!(await saveLibraryCard(card).catch(() => false))) { safeAlert('사진을 저장하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.'); return null; }
+      setLibrary(prev => ({ ...prev, [cat.id]: [...(prev[cat.id] || []), card] }));
+      return card;
+    } catch (e) { devWarn('사진 넣기 실패:', e); safeAlert('사진을 넣지 못했어요.'); return null; }
+  };
   // 쪽마다 따로 있는 보기 칸 (복사한 판의 고치기 화면)
   const [pcOpt, setPcOpt] = useState({ all: true, ans: false }); // 칸 고치기 창: 다른 쪽도 같이 / 이 칸이 정답
   const [pcAsk, setPcAsk] = useState(null); // { title, note, buttons: [[글, 할 일]] }
@@ -6732,12 +6837,12 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
           // 수업 화면: 숨긴 칸·빈 칸은 자리만 남김 (아이가 누를 것만 보이게)
           if (mode === 'use' && (v.hidden || empty)) return <div key={i} className="aspect-square" aria-hidden="true" />;
           return (
-            <button key={i} onClick={() => onCellClick(i)}
-              className={`relative rounded-2xl border-2 bg-white flex flex-col p-1.5 transition active:scale-95 ${sortMode && v.label ? 'items-start justify-start min-h-[150px]' : 'aspect-square items-center justify-center'} ${
+            <button key={i} onClick={() => onCellClick(i)} data-cidx={i}
+              className={`relative rounded-2xl border-2 bg-white flex flex-col p-1.5 transition active:scale-95 ${dragC && dragC.from === i ? 'opacity-30 border-dashed' : ''} ${sortMode && v.label ? 'items-start justify-start min-h-[150px]' : 'aspect-square items-center justify-center'} ${
                 v.hidden ? 'border-dashed border-stone-300 opacity-40' : empty ? 'border-dashed border-stone-300' : 'border-stone-200'} ${
                 isWrong || frameDim ? 'opacity-40' : ''} ${isAns && flashAnswer ? 'animate-pulse' : ''} ${kc ? 'overflow-hidden pt-2.5' : ''}`}
               style={{ ...(kc ? { borderColor: kc, borderWidth: 3 } : {}), ...(isAns && (tries.solved || flashAnswer || isFound) ? { borderColor: '#2E9E5B', boxShadow: '0 0 0 4px #2E9E5B55' }
-                : saying === i ? { borderColor: BOARD_PINK, boxShadow: `0 0 0 3px ${BOARD_PINK}55` } : {}), ...(practiceOrder ? { order: practiceOrder.get(i) } : {}) }}>
+                : saying === i ? { borderColor: BOARD_PINK, boxShadow: `0 0 0 3px ${BOARD_PINK}55` } : {}), ...(practiceOrder ? { order: practiceOrder.get(i) } : {}), ...(dragC ? { order: dragC.ord.indexOf(i) } : {}) }}>
               {kc && <span className="absolute left-0 right-0 top-0 h-1.5" style={{ background: kc }} />}
               {sortMode && v.label ? (() => {
                 const got = targetPages.filter(k => score[k] !== undefined && pageAns(pages[k]).includes(v.label));
@@ -6758,8 +6863,18 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
                 <span className={`font-bold text-stone-800 leading-tight text-center ${large ? 'text-lg sm:text-2xl' : 'text-sm sm:text-base'}`}>{v.label}</span>
               )}
               </>)}
-              {v.missing && mode === 'edit' && <span className="absolute top-1 left-1 text-[10px] text-red-500">그림 없음</span>}
-              {mode === 'edit' && pageCellsNow && v.label && (page?.answer || []).includes(v.label) && <span className="absolute top-1 left-1 text-[11px] font-bold text-white rounded px-1.5" style={{ background: '#2E9E5B' }}>정답</span>}
+              {v.missing && mode === 'edit' && <span className="absolute bottom-1 left-1 text-[10px] text-red-500">그림 없음</span>}
+              {mode === 'edit' && pageCellsNow && v.label && (page?.answer || []).includes(v.label) && <span className="absolute top-9 left-1 text-[11px] font-bold text-white rounded px-1.5" style={{ background: '#2E9E5B' }}>정답</span>}
+              {mode === 'edit' && (
+                <span role="button" tabIndex={-1} aria-label="끌어서 순서 바꾸기" onPointerDown={(e) => startCellDrag(e, i, useCells || board.cells)} onClick={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => e.preventDefault()}
+                  className="absolute top-1 left-1 z-10 w-9 h-9 rounded-lg border border-stone-300 bg-stone-50 text-stone-500 flex items-center justify-center text-lg font-black select-none"
+                  style={{ touchAction: 'none', cursor: 'grab', WebkitUserSelect: 'none', userSelect: 'none' }}>⠿</span>
+              )}
+              {mode === 'edit' && !pageCellsNow && (
+                <span role="button" tabIndex={0} aria-label="이 칸 빼기" onClick={(e) => { e.stopPropagation(); delBoardCell(i); }}
+                  className="absolute top-1 right-1 z-10 w-7 h-7 rounded-full bg-stone-600 text-white flex items-center justify-center"><X className="w-4 h-4" /></span>
+              )}
               {mode === 'edit' && pageCellsNow && (
                 <span role="button" tabIndex={0} aria-label="이 보기 빼기" onClick={(e) => { e.stopPropagation(); delPcCell(i); }}
                   className="absolute top-1 right-1 w-7 h-7 rounded-full bg-stone-600 text-white flex items-center justify-center"><X className="w-4 h-4" /></span>
@@ -6770,13 +6885,25 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
             </button>
           );
         })}
+        {mode === 'edit' && !pageCellsNow && (
+          <button onClick={addBoardCell} className="rounded-2xl border-2 border-dashed aspect-square flex flex-col items-center justify-center gap-1 font-bold text-sm bg-white" style={{ borderColor: BOARD_PINK, color: BOARD_PINK, order: 9999 }}>
+            <Plus className="w-8 h-8" />칸 더하기
+          </button>
+        )}
         {mode === 'edit' && pageCellsNow && (
-          <button onClick={() => setPcAdd(true)} className="rounded-2xl border-2 border-dashed border-stone-300 bg-white aspect-square flex flex-col items-center justify-center gap-1 text-stone-400 font-bold text-sm">
+          <button onClick={() => setPcAdd(true)} style={{ order: 9999 }} className="rounded-2xl border-2 border-dashed border-stone-300 bg-white aspect-square flex flex-col items-center justify-center gap-1 text-stone-400 font-bold text-sm">
             <Plus className="w-8 h-8" />보기 더하기
           </button>
         )}
       </div>
-      {mode === 'edit' && pageCellsNow && <p className="mt-2 text-xs text-stone-500">{pIdx + 1}쪽 보기 칸이에요. 칸을 누르면 그림·글자·정답을 바꾸고, ✕는 빼기예요.</p>}
+      {mode === 'edit' && <p className="mt-2 text-xs text-stone-500">{pageCellsNow ? `${pIdx + 1}쪽 보기 칸이에요. ` : ''}칸을 누르면 그림·글자{pageCellsNow ? '·정답' : ''}을 바꿔요 · ⠿를 잡고 끌어서 순서 바꾸기 · ✕ 빼기</p>}
+      {dragC && (
+        <div className="fixed z-[60] pointer-events-none w-32 rounded-2xl border-[3px] bg-white p-1.5 text-center shadow-2xl"
+          style={{ left: dragC.x - 64, top: dragC.y - 56, borderColor: BOARD_PINK, transform: 'rotate(-3deg)' }}>
+          {dragC.image && <img src={dragC.image} alt="" className="w-full aspect-square object-contain" draggable={false} />}
+          <b className="text-sm text-stone-800">{dragC.label || '빈 칸'}</b>
+        </div>
+      )}
     </>);
   };
 
@@ -7058,7 +7185,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
                   {[1, 2, 3, 4, 5, 6].map(n => <option key={n} value={n}>{n}칸</option>)}
                 </select>
               </label>
-              {!pageCellsNow && <span className="flex items-center gap-1">칸 수 {board.cells.length}
+              {false && <span className="flex items-center gap-1">칸 수 {board.cells.length}
                 <button onClick={() => updateBoard(b => ({ ...b, cells: [...b.cells, { cardId: null, label: '' }] }))}
                   className="ml-1 w-7 h-7 rounded-md border border-stone-300 flex items-center justify-center" aria-label="칸 더하기"><Plus className="w-4 h-4" /></button>
                 <button onClick={() => {
@@ -7123,6 +7250,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
             library={library}
             categories={categories}
             title={`${pIdx + 1}쪽 보기 칸 고치기`}
+            onPhoto={addPhotoCard}
             cell={{ ...c, label: l }}
             extra={(
               <div className="flex flex-col gap-1.5 rounded-lg bg-stone-50 border border-stone-200 px-3 py-2 text-sm">
@@ -7147,6 +7275,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
           library={library}
           categories={categories}
           title={`${pIdx + 1}쪽 보기 더하기`}
+          onPhoto={addPhotoCard}
           cell={{ label: '' }}
           onPick={(card, label) => addPcCell(card, label)}
           onClose={() => setPcAdd(false)}
@@ -7175,12 +7304,23 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
           onPick={(card, label) => setCell(pickIndex, { cardId: card.id, ref: null, label: label || card.label || '' })}
           onLabel={(label) => setCell(pickIndex, { label })}
           onClear={() => setCell(pickIndex, { cardId: null, ref: null, label: '' })}
-          onClose={() => setPickIndex(null)}
+          onPhoto={addPhotoCard}
+          title={newCellIdx === pickIndex ? '새 칸 넣기' : undefined}
+          onClose={() => {
+            if (newCellIdx === pickIndex) {
+              const ni = pickIndex;
+              // 그림·글자 없이 닫았을 때만 뺌 (최신 칸으로 확인)
+              applyCellOrder(b => { const c = b.cells?.[ni]; return c && !c.cardId && !c.ref && !c.image && !c.label ? [...b.cells.keys()].filter(k => k !== ni) : null; });
+              setNewCellIdx(null);
+            }
+            setPickIndex(null);
+          }}
         />
       )}
 
       {pickPage && board && page && (
         <BoardCardPicker
+          onPhoto={addPhotoCard}
           library={library}
           categories={categories}
           cell={{ label: page.text || '' }}
