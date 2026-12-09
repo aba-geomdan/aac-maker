@@ -9800,7 +9800,7 @@ export default function App() {
           {viewMode === 'board' ? (
             <SpeakingBoardView
               toolsReq={toolsReq}
-              onToolsClose={() => setToolsOpen(false)}
+              onToolsClose={() => { setToolsOpen(false); setToolsReq(0); }}
               currentUser={currentUser}
               library={library}
               setLibrary={setLibrary}
