@@ -4501,7 +4501,7 @@ function LibraryModal({ isAdmin, onClose }) {
 }
 
 // 판 고르기 창에 보일 작은 그림 (올릴 때 한 번 만들어 목록에 같이 저장)
-function makeThumb(src, size = 72) {
+function makeThumb(src, size = 240) {
   return new Promise((resolve) => {
     if (!src || !/^data:image\//.test(src)) { resolve(''); return; }
     const im = new Image();
@@ -4512,7 +4512,7 @@ function makeThumb(src, size = 72) {
         const s = Math.min(size / im.width, size / im.height);
         const w = im.width * s, h = im.height * s;
         g.drawImage(im, (size - w) / 2, (size - h) / 2, w, h);
-        resolve(c.toDataURL('image/jpeg', 0.7));
+        resolve(c.toDataURL('image/jpeg', 0.8));
       } catch { resolve(''); }
     };
     im.onerror = () => resolve('');
@@ -7044,7 +7044,20 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
               <p className="text-xs text-stone-500 pb-2">{curKid.name}에게만 적용돼요</p>
               <div className="flex flex-wrap items-center gap-2 py-2 border-t border-stone-100">
                 <span className="w-24 text-sm font-bold">보기 수</span>
-                {[2, 3, 4, 5, 0].map(n => <button key={n} onClick={() => setKS(prepSet, { n })} className="rounded-full border-2 px-3 py-1 text-sm font-bold" style={chipS((s.n || 0) === n)}>{n ? `${n}개` : '전체'}</button>)}
+                {(() => {
+                  const cnt = (cs) => (cs || []).filter(c => c && (c.label || c.cardId || c.ref)).length;
+                  const maxN = Math.max(1, cnt(sb?.cells), ...((sb?.pages || []).map(pg => cnt(pg?.cells))));
+                  const cur = s.n && s.n < maxN ? s.n : 0; // 0 = 전체
+                  const shown = cur || maxN;
+                  return (<>
+                    <button onClick={() => setKS(prepSet, { n: Math.max(1, shown - 1) })} disabled={shown <= 1} aria-label="보기 하나 줄이기"
+                      className="w-9 h-9 rounded-full border-2 text-lg font-bold disabled:opacity-30" style={chipS(false)}>−</button>
+                    <span className="min-w-[88px] text-center font-bold">{cur === 0 ? `전체 (${maxN}개)` : cur === 1 ? '1개 (정답만)' : `${cur}개`}</span>
+                    <button onClick={() => setKS(prepSet, { n: shown + 1 >= maxN ? 0 : shown + 1 })} disabled={cur === 0} aria-label="보기 하나 늘리기"
+                      className="w-9 h-9 rounded-full border-2 text-lg font-bold disabled:opacity-30" style={chipS(false)}>+</button>
+                    <button onClick={() => setKS(prepSet, { n: 0 })} className="rounded-full border-2 px-3 py-1 text-sm font-bold" style={chipS(cur === 0)}>전체</button>
+                  </>);
+                })()}
               </div>
               {sb?.frame && (
                 <div className="flex flex-wrap items-center gap-2 py-2 border-t border-stone-100">
