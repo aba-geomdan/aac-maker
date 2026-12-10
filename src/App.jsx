@@ -3555,7 +3555,7 @@ const BOARD_KIDS_KEY = 'aac_board_kids';
 const BUILTIN_HIDDEN_PREFIX = 'aac_board_hidden:';
 const SHARED_INDEX_KEY = 'board_index';
 // 질문 먼저 보이는 이야기 판: 질문 버튼을 보여 주고, 문장은 정답을 고른 뒤에 보여 줌
-const ASK_FIRST_GROUPS = ['생활동화 AAC 거실 (이어짐)', '신체 부위 AAC 아파요 (이어짐)', '그림을 보고 대답해요 (이어짐)', '생활동화 AAC 어린이집 (이어짐)'];
+const ASK_FIRST_GROUPS = ['생활동화 AAC 거실 (이어짐)', '신체 부위 AAC 아파요 (이어짐)', '그림을 보고 대답해요 (이어짐)', '생활동화 AAC 어린이집 (이어짐)', '그림 보고 문장 만들기 (이어짐)'];
 const SHARED_BOARD_KEY = (id) => `board:${id}`;
 async function sharedGet(key) {
   try {
@@ -4615,7 +4615,7 @@ const BuiltinUploadModal = ({ count, onDone, onClose }) => {
         ...(b.kinds ? { kinds: b.kinds } : {}),
         ...(b.showLabel === false ? { showLabel: false } : {}),
         ...(b.nextBox ? { nextBox: true } : {}),
-        ...(b.frame ? { frame: b.frame, frameFixed: b.frameFixed || {}, frameWho: b.frameWho || [] } : {}) }));
+        ...(b.frame ? { frame: b.frame, frameFixed: b.frameFixed || {}, frameWho: b.frameWho || [], ...(b.kindNames ? { kindNames: b.kindNames } : {}) } : {}) }));
       if (!ok) fail++;
     }
     if (fail === list.length) {
@@ -5603,7 +5603,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
       if (o && o.askFirst) extra = { ...extra, askFirst: true };
       if (o && o.showLabel === false) extra = { ...extra, showLabel: false };
       if (o && o.nextBox) extra = { ...extra, nextBox: true };
-      if (o && o.frame) extra = { ...extra, frame: o.frame, frameFixed: o.frameFixed || {}, frameWho: o.frameWho || [] };
+      if (o && o.frame) extra = { ...extra, frame: o.frame, frameFixed: o.frameFixed || {}, frameWho: o.frameWho || [], ...(o.kindNames ? { kindNames: o.kindNames } : {}) };
     } catch { cells = null; }
     if (!cells) { builtinLoading.current[id] = false; if (r.error) safeAlert('기본 판을 불러오지 못했어요. 잠시 뒤 다시 골라 주세요.'); return; }
     setBuiltins(prev => prev.map(b => b.id === id ? { ...b, cells, ...extra } : b));
@@ -5794,6 +5794,9 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     else if (typeof board.sentence === 'boolean') b.sentence = board.sentence;
     if (board.showLabel === false) b.showLabel = false;
     if (board.nextBox) b.nextBox = true;
+    // 문장으로 답하기(칸 색·문장 틀)도 같이 복사 — 아이 판으로 복사해도 '문장으로'를 쓸 수 있게
+    if (board.kinds) b.kinds = JSON.parse(JSON.stringify(board.kinds));
+    if (board.frame) { b.frame = JSON.parse(JSON.stringify(board.frame)); b.frameFixed = { ...(board.frameFixed || {}) }; b.frameWho = JSON.parse(JSON.stringify(board.frameWho || [])); if (board.kindNames) b.kindNames = { ...board.kindNames }; }
     if (Array.isArray(board.cellSets) && board.cellSets.length) { b.cellSets = JSON.parse(JSON.stringify(board.cellSets)); b.cellSetDefault = board.cellSetDefault || 0; }
     b.hidden = JSON.parse(JSON.stringify(board.hidden || {}));
     if (curKid && favIds.includes(board.id)) {
@@ -6266,7 +6269,8 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   const waitPick = sortMode && sortMany && !picked;
   // ----- 문장 틀: 칸 색(kinds)과 2칸·3칸 문장 -----
   const KIND_COLOR = { who: '#E8A800', what: '#E07A2E', pos: '#3D6FB6', do: '#3D8B5A', ask: '#C25A86' };
-  const KIND_NAME = { who: '누가', what: board?.frame && Object.values(board.frame).some(s => s.includes('pos')) ? '무엇' : '어디가', pos: '어디', do: '어때요', ask: '부탁' };
+  const KIND_NAME = { who: '누가', what: board?.frame && Object.values(board.frame).some(s => s.includes('pos')) ? '무엇' : '어디가', pos: '어디', do: '어때요', ask: '부탁' }
+  if (board?.kindNames) Object.assign(KIND_NAME, board.kindNames); // 판마다 칸 이름 (예: 어디서 · 무엇을 · 해요)
   const kindOf = (label) => ((board?.frameWho || []).some(w => w.label === label) ? 'who' : (board?.kinds ? board.kinds[label] : undefined));
   const frameN = (() => {
     if (!board?.frame) return 0;
@@ -6427,7 +6431,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
             )}
             {hasAnswers && practice && board.frame && (
               <Row label="답하는 방법">
-                {[[0, '낱말로'], ...[2, 3].filter(n => board.frame[n]).map(n => [n, `문장으로 (${n}칸)`])].map(([v, l]) => (
+                {[[0, '낱말로'], ...[2, 3, 4].filter(n => board.frame[n]).map(n => [n, `문장으로 (${n}칸)`])].map(([v, l]) => (
                   <button key={v} onClick={() => setFrameN(v)} aria-pressed={frameN === v} className="rounded-full border-2 px-3 py-1 text-sm font-bold" style={chip(frameN === v)}>{l}</button>
                 ))}
               </Row>
@@ -7062,7 +7066,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
               {sb?.frame && (
                 <div className="flex flex-wrap items-center gap-2 py-2 border-t border-stone-100">
                   <span className="w-24 text-sm font-bold">답하는 방법</span>
-                  {[[0, '낱말로'], ...[2, 3].filter(n => sb.frame[n]).map(n => [n, `문장으로 (${n}칸)`])].map(([v, l]) => (
+                  {[[0, '낱말로'], ...[2, 3, 4].filter(n => sb.frame[n]).map(n => [n, `문장으로 (${n}칸)`])].map(([v, l]) => (
                     <button key={v} onClick={() => setKS(prepSet, { frame: v })} className="rounded-full border-2 px-3 py-1 text-sm font-bold" style={chipS((s.frame || 0) === v)}>{l}</button>
                   ))}
                 </div>
