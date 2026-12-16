@@ -3555,7 +3555,7 @@ const BOARD_KIDS_KEY = 'aac_board_kids';
 const BUILTIN_HIDDEN_PREFIX = 'aac_board_hidden:';
 const SHARED_INDEX_KEY = 'board_index';
 // 질문 먼저 보이는 이야기 판: 질문 버튼을 보여 주고, 문장은 정답을 고른 뒤에 보여 줌
-const ASK_FIRST_GROUPS = ['생활동화 AAC 거실 (이어짐)', '신체 부위 AAC 아파요 (이어짐)', '그림을 보고 대답해요 (이어짐)', '생활동화 AAC 어린이집 (이어짐)', '그림 보고 문장 만들기 (이어짐)'];
+const ASK_FIRST_GROUPS = ['고빈도 동사 사진 (꽁꽁쌤)', '필요한 물건 넣어 말하기 (이어짐)', '생활동화 AAC 거실 (이어짐)', '신체 부위 AAC 아파요 (이어짐)', '그림을 보고 대답해요 (이어짐)', '생활동화 AAC 어린이집 (이어짐)', '그림 보고 문장 만들기 (이어짐)'];
 const SHARED_BOARD_KEY = (id) => `board:${id}`;
 async function sharedGet(key) {
   try {
@@ -4522,6 +4522,7 @@ function makeThumb(src, size = 240) {
 // ----- 기본 판 올리기 창 (관리자 전용) -----
 const BuiltinUploadModal = ({ count, onDone, onClose }) => {
   const [busy, setBusy] = useState('');
+  const [addMode, setAddMode] = useState(true); // true: 새 판 더하기(있는 판은 그대로) / false: 전체 바꾸기
   const fileRef = useRef(null);
   const onFile = async (e) => {
     const picked = Array.from(e.target.files || []);
@@ -4615,6 +4616,7 @@ const BuiltinUploadModal = ({ count, onDone, onClose }) => {
         ...(b.kinds ? { kinds: b.kinds } : {}),
         ...(b.showLabel === false ? { showLabel: false } : {}),
         ...(b.nextBox ? { nextBox: true } : {}),
+        ...(b.seq ? { seq: true } : {}),
         ...(b.frame ? { frame: b.frame, frameFixed: b.frameFixed || {}, frameWho: b.frameWho || [], ...(b.kindNames ? { kindNames: b.kindNames } : {}) } : {}) }));
       if (!ok) fail++;
     }
@@ -4623,18 +4625,29 @@ const BuiltinUploadModal = ({ count, onDone, onClose }) => {
       safeAlert('올리지 못했어요.\nSupabase에 aac_shared 표를 만드는 SQL을 먼저 실행했는지, 관리자 계정으로 로그인했는지 확인해 주세요.');
       return;
     }
-    const index = list.map(b => ({ id: b.id, name: b.name, group: b.group || '기본 판', cols: b.cols || 4, count: b.cells.length, ...(b.kind === 'story' ? { kind: 'story' } : {}), ...(b.unlisted ? { unlisted: true } : {}),
+    const newIndex = list.map(b => ({ id: b.id, name: b.name, group: b.group || '기본 판', cols: b.cols || 4, count: b.cells.length, ...(b.kind === 'story' ? { kind: 'story' } : {}), ...(b.unlisted ? { unlisted: true } : {}),
       ...(thumbs[b.id] ? { thumb: thumbs[b.id] } : {}),
       ...((b.pages || []).some(pg => Array.isArray(pg?.answer) && pg.answer.length) ? { ans: true } : {}),
       ...((b.pages || []).some(pg => pg && (pg.sharedVideo || pg.videoFile)) ? { vid: true } : {}) }));
-    // 새 파일에 없는 예전 판은 지움
     const ids = new Set(list.map(b => b.id));
     const prev = await sharedGet(SHARED_INDEX_KEY);
-    try { for (const o of (JSON.parse(prev.value || '[]') || [])) if (o && o.id && !ids.has(o.id)) await sharedDelete(SHARED_BOARD_KEY(o.id)); } catch {}
+    if (addMode && prev.error) { setBusy(''); safeAlert('지금 있는 판 목록을 불러오지 못했어요. 다시 시도해 주세요.'); return; }
+    let prevList = [];
+    try { prevList = (JSON.parse(prev.value || '[]') || []).filter(o => o && o.id); } catch {}
+    let index = newIndex;
+    if (addMode) {
+      // 새 판 더하기: 지금 있는 판은 그대로 두고, 같은 판은 새것으로 바꾸고, 없던 판은 뒤에 더함
+      const byNew = Object.fromEntries(newIndex.map(o => [o.id, o]));
+      index = [...prevList.map(o => byNew[o.id] || o), ...newIndex.filter(o => !prevList.some(x => x.id === o.id))];
+    } else {
+      // 전체 바꾸기: 새 파일에 없는 예전 판은 지움
+      for (const o of prevList) if (!ids.has(o.id)) await sharedDelete(SHARED_BOARD_KEY(o.id));
+    }
     const okIdx = await sharedSet(SHARED_INDEX_KEY, JSON.stringify(index));
     setBusy('');
     if (!okIdx) { safeAlert('판 목록을 저장하지 못했어요. 다시 시도해 주세요.'); return; }
-    safeAlert(`기본 판 ${list.filter(b => !b.unlisted).length - fail}개를 올렸어요.` + (fail ? `\n${fail}개는 올라가지 않았어요. 다시 올려 주세요.` : '')
+    const shownN = index.filter(o => !o.unlisted).length;
+    safeAlert((addMode ? `새 판 ${list.filter(b => !b.unlisted).length - fail}개를 더했어요. (기본 판 모두 ${shownN}개)` : `기본 판 ${list.filter(b => !b.unlisted).length - fail}개를 올렸어요.`) + (fail ? `\n${fail}개는 올라가지 않았어요. 다시 올려 주세요.` : '')
       + (vidJobs.length ? `\n영상 ${vidJobs.length - vidMissing - vidFail}개를 올렸어요.` : '')
       + (vidMissing ? `\n영상 ${vidMissing}개는 고르지 않았어요. 예전에 올린 영상이 있으면 그대로 나와요.` : '')
       + (vidFail ? `\n영상 ${vidFail}개는 올라가지 않았어요. 다시 올려 주세요.` : ''));
@@ -4663,9 +4676,19 @@ const BuiltinUploadModal = ({ count, onDone, onClose }) => {
           </div>
         ) : (
           <div className="p-5 space-y-3">
-            <p className="text-sm text-stone-600 leading-relaxed">받아 둔 기본 판 파일(aac-builtin-boards.json)을 고르면 잠긴 저장 공간에 올라가요. 로그인한 선생님만 볼 수 있고, 다시 올리면 기본 판이 새 파일 내용으로 바뀌어요.</p>
+            <p className="text-sm text-stone-600 leading-relaxed">받아 둔 기본 판 파일(aac-builtin-boards.json)을 고르면 잠긴 저장 공간에 올라가요. 로그인한 선생님만 볼 수 있어요. 아래에서 올리는 방법을 먼저 골라 주세요.</p>
             <p className="text-sm text-stone-600 leading-relaxed">영상이 들어가는 판이 있으면, 같은 폴더의 <b>영상 파일도 함께</b> 골라 주세요. (폴더 안 파일을 모두 고르면 돼요)</p>
             <p className="text-sm text-stone-800">지금 올라가 있는 기본 판: <b>{count}개</b></p>
+            <div className="space-y-2" role="radiogroup" aria-label="올리는 방법">
+              {[[true, '새 판 더하기', '파일에 든 판만 더하거나 바꿔요. 지금 있는 다른 기본 판은 그대로 둬요.'], [false, '전체 바꾸기', '파일에 없는 기본 판은 지워요. 지금까지 하던 방식이에요.']].map(([v, t, d]) => (
+                <button key={t} role="radio" aria-checked={addMode === v} onClick={() => setAddMode(v)}
+                  className="w-full flex items-start gap-2.5 rounded-xl border-2 px-3 py-2 text-left"
+                  style={addMode === v ? { borderColor: BOARD_PINK, background: '#FDF3F6' } : { borderColor: '#E7E5E4' }}>
+                  <span className="mt-0.5 w-4 h-4 rounded-full border-2 flex-none" style={{ borderColor: BOARD_PINK, background: addMode === v ? BOARD_PINK : '#fff', boxShadow: addMode === v ? 'inset 0 0 0 3px #fff' : 'none' }} />
+                  <span><b className="block text-sm text-stone-900">{t}</b><span className="text-xs text-stone-500 leading-relaxed">{d}</span></span>
+                </button>
+              ))}
+            </div>
             <input ref={fileRef} type="file" accept="application/json,.json,video/*,.mp4,.mov,.m4v,.webm" multiple className="hidden" onChange={onFile} />
             <div className="flex justify-between gap-2 pt-1">
               <button onClick={removeAll} disabled={!count} className="px-3 py-2 rounded-lg border border-stone-300 text-sm text-red-600 disabled:opacity-40">기본 판 모두 내리기</button>
@@ -4680,6 +4703,9 @@ const BuiltinUploadModal = ({ count, onDone, onClose }) => {
   );
 };
 const BOARD_PINK = '#D4728A';
+// 정답이 여러 개인 판(모두 찾기): '하나만 찾기'를 고를 수 있는지 (순서대로 누르기·문장으로 답하기는 빼고)
+const canPickOne = (b, frameVal) => !!b && !b.seq && !(b.frame && frameVal > 0)
+  && (b.pages || []).some(pg => pg && pg.answerAll && Array.isArray(pg.answer) && new Set(pg.answer).size > 1);
 
 // ----- 소리로 말하기 -----
 const boardSpeak = (text, rate) => {
@@ -5603,6 +5629,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
       if (o && o.askFirst) extra = { ...extra, askFirst: true };
       if (o && o.showLabel === false) extra = { ...extra, showLabel: false };
       if (o && o.nextBox) extra = { ...extra, nextBox: true };
+      if (o && o.seq) extra = { ...extra, seq: true };
       if (o && o.frame) extra = { ...extra, frame: o.frame, frameFixed: o.frameFixed || {}, frameWho: o.frameWho || [], ...(o.kindNames ? { kindNames: o.kindNames } : {}) };
     } catch { cells = null; }
     if (!cells) { builtinLoading.current[id] = false; if (r.error) safeAlert('기본 판을 불러오지 못했어요. 잠시 뒤 다시 골라 주세요.'); return; }
@@ -5668,6 +5695,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   const [frameFill, setFrameFill] = useState([]); // 문장 틀에 채운 칸
   const [frameMsg, setFrameMsg] = useState('');
   const [moreMsg, setMoreMsg] = useState(''); // 정답이 여러 개인 쪽: '또 있어요'
+  const [seqBad, setSeqBad] = useState(''); // 순서대로 누르기: 순서가 틀린 칸 잠깐 표시
   const [nextFill, setNextFill] = useState(null); // '다음엔?' 판: 빈칸에 들어간 정답 칸
   const [missCount, setMissCount] = useState({}); // 쪽마다 틀린 횟수
   const [showResult, setShowResult] = useState(false);
@@ -5794,6 +5822,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     else if (typeof board.sentence === 'boolean') b.sentence = board.sentence;
     if (board.showLabel === false) b.showLabel = false;
     if (board.nextBox) b.nextBox = true;
+    if (board.seq) b.seq = true;
     // 문장으로 답하기(칸 색·문장 틀)도 같이 복사 — 아이 판으로 복사해도 '문장으로'를 쓸 수 있게
     if (board.kinds) b.kinds = JSON.parse(JSON.stringify(board.kinds));
     if (board.frame) { b.frame = JSON.parse(JSON.stringify(board.frame)); b.frameFixed = { ...(board.frameFixed || {}) }; b.frameWho = JSON.parse(JSON.stringify(board.frameWho || [])); if (board.kindNames) b.kindNames = { ...board.kindNames }; }
@@ -5886,6 +5915,31 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     setKidId('all');
   };
 
+  // 순서대로 누르기 판: 그림을 1번부터 차례로 눌러 빈칸을 채움 (순서가 틀리면 틀림으로 셈, 그 칸은 흐리게 하지 않음)
+  const seqTap = (label, image) => {
+    if (!seqWant) { boardSpeak(label, rate); return; }
+    if (frameFill.some(f => f.label === label)) { boardSpeak(label, rate); return; }
+    if (label !== seqWant) {
+      boardSpeak(label, rate); setFrameMsg('다시 해 볼까요?'); setSeqBad(label);
+      setTimeout(() => setSeqBad(''), 700);
+      if (practiceOn) setMissCount(prev => ({ ...prev, [pIdx]: (prev[pIdx] || 0) + 1 }));
+      return;
+    }
+    const fill = [...frameFill, { label, image }];
+    setFrameFill(fill); setFrameMsg('');
+    if (fill.length < page.answer.length) { boardSpeak(label, rate); return; }
+    setFrameMsg('잘했어요!');
+    setTries(prev => ({ ...prev, solved: true }));
+    boardSpeak(fill.map(f => (/[.!?]$/.test(f.label) ? f.label : f.label + '.')).join(' '), rate);
+    if (!practiceOn) return;
+    const nextScore = score[pIdx] === undefined ? { ...score, [pIdx]: !(missCount[pIdx] > 0) } : score;
+    setScore(nextScore);
+    const left = targetPages.filter(x => nextScore[x] === undefined);
+    if (advanceTimer.current) clearTimeout(advanceTimer.current);
+    const wait = 1500 + fill.length * 900;
+    if (!left.length) { advanceTimer.current = setTimeout(() => setShowResult(true), wait); }
+    else { const nxt = left.find(x => x > pIdx) ?? left[0]; advanceTimer.current = setTimeout(() => setStoryPage(nxt), wait); }
+  };
   // 문장 틀에 칸 넣기 (맞는 색 → 맞는 낱말 → 다 채우면 문장을 읽고 다음 그림으로)
   const frameTap = (label, image, i) => {
     const k = kindOf(label);
@@ -5935,12 +5989,13 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     const v = cellView(src[i], i);
     if (!v.label) return;
     if (frameSlots && !tries.solved && !showResult) { frameTap(v.label, v.image, i); return; }
+    if (seqOn && !tries.solved) { seqTap(v.label, v.image); return; }
     if (sentenceOn) setSentence(prev => [...prev, { label: v.label, image: v.image }]);
     if (askFirst && mode === 'use' && Array.isArray(page?.answer) && page.answer.includes(v.label)) setTextShown(true);
     if (board.nextBox && mode === 'use' && Array.isArray(page?.answer) && page.answer.includes(v.label)) setNextFill({ label: v.label, image: v.image });
     let say = v.label;
     if (practiceOn && !tries.solved && !waitPick && !showResult) {
-      const allNeed = page?.answerAll && pageAnswers && new Set(pageAnswers).size > 1 ? new Set(pageAnswers) : null;
+      const allNeed = !pickOne && page?.answerAll && pageAnswers && new Set(pageAnswers).size > 1 ? new Set(pageAnswers) : null;
       const foundNow = allNeed && answerSet.has(v.label) ? [...new Set([...(tries.found || []), v.label])] : null;
       if (foundNow && foundNow.length < allNeed.size) {
         // 정답을 하나 찾음 → 초록으로 남기고 '또 있어요'
@@ -6284,7 +6339,14 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   const frameHint = !board ? true : (ks && ks.hint !== undefined) ? ks.hint : (frameHintBy[board.id] ?? (() => { try { return localStorage.getItem('aac_framehint:' + board.id) !== '0'; } catch { return true; } })());
   const setFrameHint = (on) => { if (!board) return; if (curKid) setKS(board.id, { hint: on }); setFrameHintBy(prev => ({ ...prev, [board.id]: on })); try { localStorage.setItem('aac_framehint:' + board.id, on ? '1' : '0'); } catch {} setFrameFill([]); setFrameMsg(''); setTries({ wrong: [], solved: false }); };
   const hintOff = !!frameSlots && !frameHint;
+  // 찾는 방법: 하나만 찾기 / 모두 찾기 (아이마다, 아이가 없으면 판마다 기억)
+  const [pickBy, setPickBy] = useState({});
+  const pickAble = canPickOne(board, frameN);
+  const pickOne = pickAble && ((ks && ks.pick !== undefined) ? ks.pick === 'one' : (pickBy[board.id] ?? (() => { try { return localStorage.getItem('aac_pick:' + board.id) === 'one'; } catch { return false; } })()));
+  const setPickOne = (one) => { if (!board) return; if (curKid) setKS(board.id, { pick: one ? 'one' : 'all' }); setPickBy(prev => ({ ...prev, [board.id]: one })); try { localStorage.setItem('aac_pick:' + board.id, one ? 'one' : 'all'); } catch {} setTries({ wrong: [], solved: false }); setMoreMsg(''); };
   const nextKind = frameSlots && frameFill.length < frameSlots.length ? frameSlots[frameFill.length] : null;
+  const seqOn = !!board?.seq && isStory && mode === 'use' && !showResult && Array.isArray(page?.answer) && page.answer.length > 1;
+  const seqWant = seqOn && frameFill.length < page.answer.length ? page.answer[frameFill.length] : null;
   const slotTarget = (k) => {
     const a = pageAnswers || [];
     if (a.length && kindOf(a[0]) === k) return a;
@@ -6293,11 +6355,11 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     const fx = board?.frameFixed?.[k];
     return fx ? [fx] : null; // null = 그 색 칸이면 무엇이든
   };
-  const answerSet = new Set((waitPick || showResult) ? [] : (frameSlots ? (nextKind ? (slotTarget(nextKind) || []) : []) : (pageAnswers || [])));
+  const answerSet = new Set((waitPick || showResult) ? [] : (frameSlots ? (nextKind ? (slotTarget(nextKind) || []) : []) : seqOn ? (seqWant ? [seqWant] : []) : (pageAnswers || [])));
   const flashAnswer = practiceOn && !waitPick && !showResult && !tries.solved && tries.wrong.length >= 2;
   const restartPractice = (first) => {
     if (advanceTimer.current) clearTimeout(advanceTimer.current);
-    setScore({}); setMissCount({}); setShowResult(false); setPicked(false); setTries({ wrong: [], solved: false });
+    setScore({}); setMissCount({}); setShowResult(false); setPicked(false); setTries({ wrong: [], solved: false }); setFrameFill([]); setFrameMsg('');
     setStoryPage(first ?? targetPages[0] ?? 0);
   };
   const toggleSortCell = (label) => {
@@ -6369,7 +6431,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     return (
       <div className={`flex items-center gap-2 flex-1 min-w-0 ${large ? 'text-base' : 'text-sm'}`}>
         {hasAnswers && (
-          <button onClick={() => setPractice(v => !v)} aria-pressed={practice}
+          <button onClick={() => { setPractice(v => !v); if (board?.seq) { setFrameFill([]); setFrameMsg(''); setTries({ wrong: [], solved: false }); } }} aria-pressed={practice}
             className="rounded-full border-2 px-3 py-1 font-bold flex items-center gap-1 flex-none"
             style={practice ? { borderColor: BOARD_PINK, background: BOARD_PINK, color: '#fff' } : { borderColor: BOARD_PINK, color: '#993556', background: '#fff' }}>
             <Check className="w-4 h-4" /> 정답 연습
@@ -6440,6 +6502,13 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
               <Row label="색 힌트">
                 {[[true, '색·이름 보이기'], [false, '힌트 없이']].map(([v, l]) => (
                   <button key={l} onClick={() => setFrameHint(v)} aria-pressed={frameHint === v} className="rounded-full border-2 px-3 py-1 text-sm font-bold" style={chip(frameHint === v)}>{l}</button>
+                ))}
+              </Row>
+            )}
+            {hasAnswers && practice && pickAble && (
+              <Row label="찾는 방법">
+                {[[true, '하나만 찾기'], [false, '모두 찾기']].map(([v, l]) => (
+                  <button key={l} onClick={() => setPickOne(v)} aria-pressed={pickOne === v} className="rounded-full border-2 px-3 py-1 text-sm font-bold" style={chip(pickOne === v)}>{l}</button>
                 ))}
               </Row>
             )}
@@ -6623,7 +6692,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     let vkey = page.videoPath || (page.sharedVideo ? 'shared:' + page.sharedVideo : '');
     if (vkey && videoUrls[vkey] === '' && img) vkey = ''; // 영상을 못 받으면 그림으로
     const vurl = vkey ? videoUrls[vkey] : '';
-    const qs = (page.questions || []).filter(q => (q || '').trim());
+    const qs = (page.questions || []).filter(q => (q || '').trim()).map(q => (pickOne ? q.replace(/\s*모두\s+/, ' ') : q));
     const hideText = askFirst && mode === 'use' && !textShown; // 질문 먼저 판: 정답 고르기 전엔 문장 숨김
     const replay = () => { const v = videoRef.current; if (v) { try { v.currentTime = 0; v.play(); } catch {} } };
     return (
@@ -6652,6 +6721,34 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
               {page.text && !hideText && (
                 <button onClick={() => speakText(page.text)} className={`font-bold text-stone-800 text-center ${large ? 'text-2xl sm:text-3xl' : 'text-lg sm:text-xl'}`}>{page.text}</button>
               )}
+            </div>
+          ) : (board.seq && mode === 'use') ? (
+            <div className="rounded-2xl border-2 border-stone-200 bg-white p-2 sm:p-3 flex items-center justify-center gap-2 sm:gap-3 flex-wrap">
+              <button onClick={() => speakText(page.text)} className="flex flex-col items-center gap-1 min-w-0" style={{ width: large ? 300 : 210, maxWidth: '42%' }}>
+                {img && <img src={img} alt={page.text} className="w-full object-contain rounded-xl" draggable={false} />}
+                {page.text && <span className={`font-bold text-stone-800 text-center break-keep ${large ? 'text-xl' : 'text-sm sm:text-base'}`}>{page.text}</span>}
+              </button>
+              <svg viewBox="0 0 60 40" className="flex-none hidden sm:block" style={{ width: large ? 48 : 32 }} aria-hidden="true"><path d="M4 20h40" stroke={BOARD_PINK} strokeWidth="7" strokeLinecap="round" /><path d="M36 6l18 14-18 14z" fill={BOARD_PINK} /></svg>
+              <div className="flex-1 min-w-0 flex flex-col gap-1" style={{ minWidth: 200 }}>
+                <div className="flex gap-1.5 sm:gap-2 justify-center">
+                  {(page.answer || []).map((l, j) => {
+                    const f = frameFill[j];
+                    return (
+                      <button key={j} onClick={() => f && speakText(f.label)} className="flex-1 min-w-0" style={{ maxWidth: large ? 170 : 130 }} aria-label={f ? f.label : `${j + 1}번 빈칸`}>
+                        <div className="w-full aspect-square rounded-xl flex items-center justify-center overflow-hidden"
+                          style={f ? { border: '3px solid #2E9E5B', background: '#EFFAF3' } : { border: '3px dashed ' + BOARD_PINK, background: '#FDF3F6' }}>
+                          {f ? (f.image ? <img src={f.image} alt={f.label} className="w-full h-full object-contain" draggable={false} /> : <b className="text-sm text-stone-800 p-1 break-keep">{f.label}</b>)
+                            : <span className="font-black" style={{ color: BOARD_PINK, fontSize: large ? 40 : 28 }}>{j + 1}</span>}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center justify-center gap-2 min-h-[28px]">
+                  <p className="text-center text-sm sm:text-base font-bold" style={{ color: frameMsg === '잘했어요!' ? '#2E9E5B' : '#B45309' }}>{frameMsg}</p>
+                  {!practiceOn && frameFill.length > 0 && <button onClick={() => { setFrameFill([]); setFrameMsg(''); setTries({ wrong: [], solved: false }); }} className="rounded-full border border-stone-300 px-2.5 py-0.5 text-xs font-bold text-stone-600">↺ 다시</button>}
+                </div>
+              </div>
             </div>
           ) : (board.nextBox && mode === 'use' && img) ? (
             <div className="rounded-2xl border-2 border-stone-200 bg-white p-2 sm:p-3 flex items-center justify-center gap-2 sm:gap-3">
@@ -6837,6 +6934,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
           const kc = mode === 'use' && v.label && !hintOff ? KIND_COLOR[kindOf(v.label)] : null;
           const frameDim = !!(frameSlots && !hintOff && nextKind && kindOf(v.label) !== nextKind);
           const isWrong = practiceOn && !waitPick && !showResult && tries.wrong.includes(i);
+          const seqUsed = seqOn && !!v.label && frameFill.some(f => f.label === v.label);
           const empty = !v.image && !v.label;
           // 수업 화면: 숨긴 칸·빈 칸은 자리만 남김 (아이가 누를 것만 보이게)
           if (mode === 'use' && (v.hidden || empty)) return <div key={i} className="aspect-square" aria-hidden="true" />;
@@ -6844,8 +6942,8 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
             <button key={i} onClick={() => onCellClick(i)} data-cidx={i}
               className={`relative rounded-2xl border-2 bg-white flex flex-col p-1.5 transition active:scale-95 ${dragC && dragC.from === i ? 'opacity-30 border-dashed' : ''} ${sortMode && v.label ? 'items-start justify-start min-h-[150px]' : 'aspect-square items-center justify-center'} ${
                 v.hidden ? 'border-dashed border-stone-300 opacity-40' : empty ? 'border-dashed border-stone-300' : 'border-stone-200'} ${
-                isWrong || frameDim ? 'opacity-40' : ''} ${isAns && flashAnswer ? 'animate-pulse' : ''} ${kc ? 'overflow-hidden pt-2.5' : ''}`}
-              style={{ ...(kc ? { borderColor: kc, borderWidth: 3 } : {}), ...(isAns && (tries.solved || flashAnswer || isFound) ? { borderColor: '#2E9E5B', boxShadow: '0 0 0 4px #2E9E5B55' }
+                isWrong || frameDim ? 'opacity-40' : ''} ${seqUsed ? 'opacity-25' : ''} ${isAns && flashAnswer ? 'animate-pulse' : ''} ${kc ? 'overflow-hidden pt-2.5' : ''}`}
+              style={{ ...(kc ? { borderColor: kc, borderWidth: 3 } : {}), ...(seqOn && seqBad && seqBad === v.label ? { borderColor: '#E0A100', boxShadow: '0 0 0 4px #E0A10055' } : {}), ...(isAns && (tries.solved || flashAnswer || isFound) ? { borderColor: '#2E9E5B', boxShadow: '0 0 0 4px #2E9E5B55' }
                 : saying === i ? { borderColor: BOARD_PINK, boxShadow: `0 0 0 3px ${BOARD_PINK}55` } : {}), ...(practiceOrder ? { order: practiceOrder.get(i) } : {}), ...(dragC ? { order: dragC.ord.indexOf(i) } : {}) }}>
               {kc && <span className="absolute left-0 right-0 top-0 h-1.5" style={{ background: kc }} />}
               {sortMode && v.label ? (() => {
@@ -6991,6 +7089,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     const p = [];
     p.push(s && s.n ? `보기 ${s.n}개` : '보기 전체');
     if (b?.frame) { const f = s && s.frame !== undefined ? s.frame : 0; p.push(f ? `문장으로${s && s.hint === false ? ' · 힌트 없이' : ' · 색 힌트'}` : '낱말로'); }
+    if (canPickOne(b, s && s.frame ? s.frame : 0)) p.push(s && s.pick === 'one' ? '하나만 찾기' : '모두 찾기');
     return p.join(' · ');
   };
   const openPrepEdit = (id) => { setActiveId(id); setMode('use'); setHome(false); setPendingEdit(id); const b = builtins.find(x => x.id === id); if (b && !b.cells) ensureBuiltin(id); };
@@ -7076,6 +7175,14 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
                   <span className="w-24 text-sm font-bold">색 힌트</span>
                   {[[true, '색·이름 보이기'], [false, '힌트 없이']].map(([v, l]) => (
                     <button key={l} onClick={() => setKS(prepSet, { hint: v })} className="rounded-full border-2 px-3 py-1 text-sm font-bold" style={chipS((s.hint !== false) === v)}>{l}</button>
+                  ))}
+                </div>
+              )}
+              {canPickOne(sb, s.frame || 0) && (
+                <div className="flex flex-wrap items-center gap-2 py-2 border-t border-stone-100">
+                  <span className="w-24 text-sm font-bold">찾는 방법</span>
+                  {[['one', '하나만 찾기'], ['all', '모두 찾기']].map(([v, l]) => (
+                    <button key={v} onClick={() => setKS(prepSet, { pick: v })} className="rounded-full border-2 px-3 py-1 text-sm font-bold" style={chipS((s.pick || 'all') === v)}>{l}</button>
                   ))}
                 </div>
               )}
@@ -7361,12 +7468,12 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
       {showPicker && (() => {
         const AREAS = [
           { k: 'play', name: '🧸 놀이', groups: ['기본 놀이판 (틈새톡톡)', '놀이 AAC (톡톡 붙이고 조물조물)', '엄마 로봇을 움직여요 (이어짐)'] },
-          { k: 'life', name: '🏠 생활', groups: ['상황별 포켓 AAC (틈새톡톡)', '생활동화 AAC 거실 (이어짐)', '생활동화 AAC 어린이집 (이어짐)', '나의 하루 · 여아 그림 (이어짐)', '나의 하루 · 여아 실사 (이어짐)', '나의 하루 · 남아 그림 (이어짐)', '나의 하루 · 남아 실사 (이어짐)', '오늘도 스스로 준비해요 (이어짐)', '생활 표지판', '끝말잇기', '그림을 보고 대답해요 (이어짐)'] },
+          { k: 'life', name: '🏠 생활', groups: ['상황별 포켓 AAC (틈새톡톡)', '생활동화 AAC 거실 (이어짐)', '생활동화 AAC 어린이집 (이어짐)', '나의 하루 · 여아 그림 (이어짐)', '나의 하루 · 여아 실사 (이어짐)', '나의 하루 · 남아 그림 (이어짐)', '나의 하루 · 남아 실사 (이어짐)', '오늘도 스스로 준비해요 (이어짐)', '차근차근 순서놀이 (이어짐)', '생활 표지판', '끝말잇기', '그림을 보고 대답해요 (이어짐)'] },
           { k: 'body', name: '🩹 몸 · 아파요', groups: ['아파요 다쳤어요 (칩판)', '아파요 다쳤어요 (그림 보고 말하기)', '신체 부위 AAC 아파요 (이어짐)', '신체 부위 공부 (다원쌤)', '어디가 아파요 (도치쌤)'] },
-          { k: 'feel', name: '😊 기분 · 하는 말', groups: ['아하! 한 판으로 말해요 (아하쌤)', '기분', '어떤 표정일까요 (언어더하기)', '표정', '이럴 때 무슨 말 해야 돼?', '학교생활 대화 (요구하기)', '이거 해도 돼? (연화쌤)'] },
-          { k: 'verb', name: '🏃 동사', groups: ['만 3세 고빈도 동사', '하고 있어요 · 다 했어요 (이어짐)', '그림 보고 문장 만들기 (이어짐)', '시제를 공부해요 (주아이몰)', '내가 했어요 · 친구에게 해 줬어요 (이어짐)'] },
-          { k: 'story', name: '📖 이야기', groups: ['이야기책', '반대말 동화', '사계절 동화'] },
-          { k: 'think', name: '🧩 생각하기', groups: ['어디에 들어가?', '딱 맞는 짝을 찾아요', '무엇이 필요할까요? (꽁꽁쌤)', '형용사 반의어 (꽁꽁쌤)', '왜냐하면', '~하려고 말해요', '빠진 부분 찾기', '어디에 있어?', '날씨와 계절', '맞아요 틀려요 몰라요 (다원쌤)', '필수매칭 기초프로그램 (틈새톡톡)', '상자 안에 있어요 (이어짐)', '듣고 생각해요 (띠용쌤)'] },
+          { k: 'feel', name: '😊 기분 · 하는 말', groups: ['아하! 한 판으로 말해요 (아하쌤)', '기분', '어떤 표정일까요 (언어더하기)', '표정', '이럴 때 무슨 말 해야 돼?', '이렇게 하면 어떤 기분일까요 (이어짐)', '학교생활 대화 (요구하기)', '이거 해도 돼? (연화쌤)'] },
+          { k: 'verb', name: '🏃 동사', groups: ['만 3세 고빈도 동사', '하고 있어요 · 다 했어요 (이어짐)', '그림 보고 문장 만들기 (이어짐)', '고빈도 동사 사진 (꽁꽁쌤)', '시제를 공부해요 (주아이몰)', '내가 했어요 · 친구에게 해 줬어요 (이어짐)'] },
+          { k: 'story', name: '📖 이야기', groups: ['이야기책', '이야기 순서 맞추기', '반대말 동화', '사계절 동화'] },
+          { k: 'think', name: '🧩 생각하기', groups: ['어디에 들어가?', '딱 맞는 짝을 찾아요', '무엇이 필요할까요? (꽁꽁쌤)', '형용사 반의어 (꽁꽁쌤)', '무슨 일이 생길까요 (이어짐)', '필요한 물건 넣어 말하기 (이어짐)', '왜냐하면', '~하려고 말해요', '빠진 부분 찾기', '어디에 있어?', '날씨와 계절', '맞아요 틀려요 몰라요 (다원쌤)', '필수매칭 기초프로그램 (틈새톡톡)', '상자 안에 있어요 (이어짐)', '듣고 생각해요 (띠용쌤)'] },
         ];
         const listed = builtins.filter(b => !b.unlisted);
         const known = new Set(AREAS.flatMap(a => a.groups));
