@@ -7489,6 +7489,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
           return AREAS.find(x => x.groups.includes(g))?.k || 'etc';
         };
         const ownIn = (k) => boards.filter(b => ownAreaOf(b) === k);
+        const kidBoards = (id) => ownIn('mine').filter(b => kidOf(b)?.id === id);
         const areas = [...(ownIn('mine').length ? [{ k: 'mine', name: '🧒 아이 판', groups: null }] : []), ...AREAS.filter(x => ownIn(x.k).length || listed.some(b => x.groups.includes(b.group || '기본 판'))), ...(etc.length || ownIn('etc').length ? [{ k: 'etc', name: '그 밖의 판', groups: etc }] : [])]; // 보이는 판이 없는 칸(예: 놀이)은 숨김
         const areaOf = (b) => (b && !b.builtin ? ownAreaOf(b) : (areas.find(a => a.groups && a.groups.includes(b?.group || '기본 판'))?.k || 'etc'));
         const curArea = pickArea || (board ? areaOf(board) : areas[0]?.k);
@@ -7558,7 +7559,19 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
           );
         };
         let body;
-        if (curGrp) {
+        const kidFolder = curGrp && String(curGrp).startsWith('kid:') ? kids.find(k => `kid:${k.id}` === curGrp) : null;
+        if (kidFolder) {
+          // 아이 폴더 안: 그 아이 판만
+          const bs = kidBoards(kidFolder.id);
+          body = (<>
+            <div className="flex items-center gap-2 mt-3">
+              <button onClick={() => { setPickGrp(null); setPickArea('mine'); }} className="flex items-center gap-1 text-sm font-bold text-stone-500 px-2 py-1.5 rounded-lg hover:bg-stone-100 flex-none"><ChevronLeft className="w-4 h-4" /> 🧒 아이 판</button>
+              <b className="text-base text-stone-900 min-w-0 truncate">{kidFolder.name}</b>
+              <span className="text-xs text-stone-500 flex-none">판 {bs.length}개</span>
+            </div>
+            <div className="mt-2.5">{grid(bs)}</div>
+          </>);
+        } else if (curGrp) {
           const bs = unitBoards(curGrp);
           const backArea = areas.find(x => x.groups && x.groups.some(g => unitOf(g) === curGrp));
           const day = curGrp === '나의 하루';
@@ -7597,7 +7610,18 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
               ))}
             </div>
             {a && a.k === 'mine' && (<>
-              {kids.map(k => { const bs = ownIn('mine').filter(b => kidOf(b)?.id === k.id); return bs.length ? <div key={k.id}><h4 className="text-xs font-bold text-stone-500 mt-2 mb-1.5">{k.name} · 판 {bs.length}개</h4>{grid(bs)}</div> : null; })}
+              <div className="grid gap-2 mt-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
+                {kids.map(k => { const n = kidBoards(k.id).length; return n ? (
+                  <button key={k.id} onClick={() => setPickGrp(`kid:${k.id}`)} className="flex items-center gap-2 rounded-xl border-2 bg-white p-1.5 text-left min-w-0"
+                    style={board && !board.builtin && kidOf(board)?.id === k.id ? { borderColor: BOARD_PINK, background: '#FDEEF2' } : { borderColor: '#E7E1E3' }}>
+                    <span className="w-11 h-11 flex-none rounded-lg flex items-center justify-center border border-stone-200" style={{ background: '#FDEEF2', color: BOARD_PINK }}><FolderOpen className="w-6 h-6" /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-bold text-stone-800 leading-snug break-words">{k.name}</span>
+                      <span className="block text-[11px] text-stone-500">판 {n}개</span>
+                    </span>
+                    <ChevronDown className="w-4 h-4 -rotate-90 text-stone-400 flex-none" />
+                  </button>) : null; })}
+              </div>
             </>)}
             {a && a.groups && (() => {
               const units = [...new Set(a.groups.map(unitOf))].filter(u => unitBoards(u).length);
