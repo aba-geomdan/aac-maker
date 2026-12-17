@@ -7478,8 +7478,19 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
         const listed = builtins.filter(b => !b.unlisted);
         const known = new Set(AREAS.flatMap(a => a.groups));
         const etc = [...new Set(listed.map(b => b.group || '기본 판'))].filter(g => !known.has(g));
-        const areas = [...(boards.length ? [{ k: 'mine', name: '⭐ 내 판', groups: null }] : []), ...AREAS.filter(x => listed.some(b => x.groups.includes(b.group || '기본 판'))), ...(etc.length ? [{ k: 'etc', name: '그 밖의 판', groups: etc }] : [])]; // 보이는 판이 없는 칸(예: 놀이)은 숨김
-        const areaOf = (b) => (b && !b.builtin ? 'mine' : (areas.find(a => a.groups && a.groups.includes(b?.group || '기본 판'))?.k || 'etc'));
+        // 저장한 판 나누기: 아이 판은 '아이 판'에, 나머지는 원래 기본 판이 있던 목록에 (어디서 왔는지 모르면 '그 밖의 판')
+        const kidOf = (b) => kids.find(k => (Array.isArray(k.fav) && k.fav.includes(b.id)) && (b.name || '').endsWith(`(${k.name})`))
+          || kids.find(k => (b.name || '').endsWith(`(${k.name})`)) || kids.find(k => Array.isArray(k.fav) && k.fav.includes(b.id)) || null;
+        const ownAreaOf = (b) => {
+          if (kidOf(b)) return 'mine';
+          const ref = [...(b.pages || []).map(pg => pg.pageRef), ...(b.cells || []).map(c => c.ref)].find(Boolean);
+          const src = ref ? builtins.find(x => x.id === String(ref).split('#')[0]) : null;
+          const g = (b.group || '').trim() || (src ? src.group || '기본 판' : '');
+          return AREAS.find(x => x.groups.includes(g))?.k || 'etc';
+        };
+        const ownIn = (k) => boards.filter(b => ownAreaOf(b) === k);
+        const areas = [...(ownIn('mine').length ? [{ k: 'mine', name: '🧒 아이 판', groups: null }] : []), ...AREAS.filter(x => ownIn(x.k).length || listed.some(b => x.groups.includes(b.group || '기본 판'))), ...(etc.length || ownIn('etc').length ? [{ k: 'etc', name: '그 밖의 판', groups: etc }] : [])]; // 보이는 판이 없는 칸(예: 놀이)은 숨김
+        const areaOf = (b) => (b && !b.builtin ? ownAreaOf(b) : (areas.find(a => a.groups && a.groups.includes(b?.group || '기본 판'))?.k || 'etc'));
         const curArea = pickArea || (board ? areaOf(board) : areas[0]?.k);
         const q = pickQ.trim();
         const close = () => setShowPicker(false);
@@ -7586,14 +7597,15 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
               ))}
             </div>
             {a && a.k === 'mine' && (<>
-              {boards.some(b => !(b.group || '').trim()) && (<><h4 className="text-xs font-bold text-stone-500 mt-2 mb-1.5">내 판</h4>{grid(boards.filter(b => !(b.group || '').trim()))}</>)}
-              {myGroups.map(g => <div key={g}><h4 className="text-xs font-bold text-stone-500 mt-3 mb-1.5">{g}</h4>{grid(boards.filter(b => (b.group || '').trim() === g))}</div>)}
+              {kids.map(k => { const bs = ownIn('mine').filter(b => kidOf(b)?.id === k.id); return bs.length ? <div key={k.id}><h4 className="text-xs font-bold text-stone-500 mt-2 mb-1.5">{k.name} · 판 {bs.length}개</h4>{grid(bs)}</div> : null; })}
             </>)}
             {a && a.groups && (() => {
               const units = [...new Set(a.groups.map(unitOf))].filter(u => unitBoards(u).length);
-              return <div className="grid gap-2 mt-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
+              const own = ownIn(a.k);
+              return <><div className="grid gap-2 mt-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
                 {units.map(u => { const bs = unitBoards(u); return bs.length === 1 ? <Card key={u} b={bs[0]} /> : <GroupCard key={u} u={u} />; })}
-              </div>;
+              </div>
+              {own.length > 0 && <><h4 className="text-xs font-bold text-stone-500 mt-4 mb-1.5">내가 저장한 판</h4>{grid(own)}</>}</>;
             })()}
           </>);
         }
