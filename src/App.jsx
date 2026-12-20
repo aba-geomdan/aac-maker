@@ -5659,6 +5659,16 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
   const [showPicker, setShowPicker] = useState(false); // 판 고르기 창
   const [pickQ, setPickQ] = useState('');
   const [pickArea, setPickArea] = useState(null);
+  const [recentIds, setRecentIds] = useState([]);
+  useEffect(() => {
+    if (!currentUser) return;
+    dataGet('aac_board_recent').then(r => { try { if (r?.value) setRecentIds(JSON.parse(r.value) || []); } catch {} }).catch(() => {});
+  }, [currentUser]);
+  const pushRecent = (id) => setRecentIds(prev => {
+    const next = [id, ...prev.filter(x => x !== id)].slice(0, 8);
+    dataSet('aac_board_recent', JSON.stringify(next)).catch(() => {});
+    return next;
+  });
   const [pickGrp, setPickGrp] = useState(undefined); // 판 고르기: 열어 본 묶음 (undefined = 지금 판의 묶음)
   const [pickVar, setPickVar] = useState(null); // 나의 하루: 여아/남아 · 그림/실사
   const [showPracSet, setShowPracSet] = useState(false); // 정답 연습 설정 창
@@ -7214,7 +7224,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
         <button onClick={() => { setMode('use'); setHomeStep('favs'); setHome(true); }} className="flex-none flex items-center gap-1 rounded-xl border border-stone-300 bg-white px-2.5 py-2 text-sm font-bold text-stone-700"><ChevronLeft className="w-4 h-4" />{curKid.name}</button>
         <b className="flex-1 min-w-0 truncate text-stone-800">{board ? board.name : ''}</b>
         </>) : (<>
-        <button onClick={() => { setPickQ(''); setPickArea(null); setShowPicker(true); }}
+        <button onClick={openPicker}
           className="flex-1 min-w-0 flex items-center gap-2 rounded-xl border-2 bg-white pl-1.5 pr-2.5 py-1 text-left" style={{ borderColor: BOARD_PINK }} aria-haspopup="dialog">
           {(() => { const th = board?.thumb || (board && (board.cells || []).map((c, i) => cellView(c, i).image).find(Boolean)); return th
             ? <img src={th} alt="" className="w-8 h-8 rounded-md object-contain bg-white flex-none" draggable={false} />
@@ -7492,10 +7502,9 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
         const kidBoards = (id) => ownIn('mine').filter(b => kidOf(b)?.id === id);
         const areas = [...(ownIn('mine').length ? [{ k: 'mine', name: '🧒 아이 판', groups: null }] : []), ...AREAS.filter(x => ownIn(x.k).length || listed.some(b => x.groups.includes(b.group || '기본 판'))), ...(etc.length || ownIn('etc').length ? [{ k: 'etc', name: '그 밖의 판', groups: etc }] : [])]; // 보이는 판이 없는 칸(예: 놀이)은 숨김
         const areaOf = (b) => (b && !b.builtin ? ownAreaOf(b) : (areas.find(a => a.groups && a.groups.includes(b?.group || '기본 판'))?.k || 'etc'));
-        const curArea = pickArea || (board ? areaOf(board) : areas[0]?.k);
         const q = pickQ.trim();
         const close = () => setShowPicker(false);
-        const choose = (id) => { setActiveId(id); setMode('use'); setHome(false); close(); };
+        const choose = (id) => { setActiveId(id); setMode('use'); setHome(false); pushRecent(id); close(); };
         const toggleKidFav = (id) => {
           if (!curKid) return;
           const cur = Array.isArray(curKid.fav) ? curKid.fav : [];
@@ -7537,100 +7546,67 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
         const unitBoards = (u) => listed.filter(b => unitOf(b.group || '기본 판') === u);
         const autoGrp = board && board.builtin ? unitOf(board.group || '기본 판') : null;
         const curGrp = q ? null : (pickGrp === undefined ? (autoGrp && unitBoards(autoGrp).length > 1 ? autoGrp : null) : pickGrp);
-        const GroupCard = ({ u }) => {
-          const bs = unitBoards(u);
-          const th = (bs.find(b => b.thumb) || {}).thumb;
-          const here = board && board.builtin && unitOf(board.group || '기본 판') === u;
-          const sub = u === '나의 하루' ? `그림 4가지 · 판 ${bs.length / 4}개씩` : `판 ${bs.length}개`;
-          return (
-            <button onClick={() => setPickGrp(u)} className="flex items-center gap-2 rounded-xl border-2 bg-white p-1.5 text-left min-w-0"
-              style={here ? { borderColor: BOARD_PINK, background: '#FDEEF2' } : { borderColor: '#E7E1E3' }}>
-              <span className="relative w-11 h-11 flex-none">
-                <span className="absolute inset-0 translate-x-1 -translate-y-1 rounded-lg border border-stone-200 bg-stone-100" />
-                {th ? <img src={th} alt="" className="relative w-11 h-11 rounded-lg object-contain bg-white border border-stone-200" draggable={false} />
-                  : <span className="relative w-11 h-11 rounded-lg flex items-center justify-center border border-stone-200" style={{ background: '#FDEEF2', color: BOARD_PINK }}><FolderOpen className="w-5 h-5" /></span>}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-bold text-stone-800 leading-snug break-words">{unitName(u)}</span>
-                <span className="block text-[11px] text-stone-500">{sub}</span>
-              </span>
-              <ChevronDown className="w-4 h-4 -rotate-90 text-stone-400 flex-none" />
-            </button>
-          );
-        };
         let body;
-        const kidFolder = curGrp && String(curGrp).startsWith('kid:') ? kids.find(k => `kid:${k.id}` === curGrp) : null;
-        if (kidFolder) {
-          // 아이 폴더 안: 그 아이 판만
-          const bs = kidBoards(kidFolder.id);
-          body = (<>
-            <div className="flex items-center gap-2 mt-3">
-              <button onClick={() => { setPickGrp(null); setPickArea('mine'); }} className="flex items-center gap-1 text-sm font-bold text-stone-500 px-2 py-1.5 rounded-lg hover:bg-stone-100 flex-none"><ChevronLeft className="w-4 h-4" /> 🧒 아이 판</button>
-              <b className="text-base text-stone-900 min-w-0 truncate">{kidFolder.name}</b>
-              <span className="text-xs text-stone-500 flex-none">판 {bs.length}개</span>
-            </div>
-            <div className="mt-2.5">{grid(bs)}</div>
-          </>);
-        } else if (curGrp) {
-          const bs = unitBoards(curGrp);
-          const backArea = areas.find(x => x.groups && x.groups.some(g => unitOf(g) === curGrp));
-          const day = curGrp === '나의 하루';
-          const curVar = pickVar || (day && board && isDay(board.group) ? board.group : DAY[0][1]);
-          const shown = day ? bs.filter(b => b.group === curVar) : bs;
-          body = (<>
-            <div className="flex items-center gap-2 mt-3">
-              <button onClick={() => { setPickGrp(null); if (backArea) setPickArea(backArea.k); }} className="flex items-center gap-1 text-sm font-bold text-stone-500 px-2 py-1.5 rounded-lg hover:bg-stone-100 flex-none"><ChevronLeft className="w-4 h-4" /> {backArea ? backArea.name : '묶음'}</button>
-              <b className="text-base text-stone-900 min-w-0 truncate">{unitName(curGrp)}</b>
-              <span className="text-xs text-stone-500 flex-none">판 {shown.length}개</span>
-            </div>
-            {day && <div className="flex gap-1.5 flex-wrap mt-2">{DAY.map(([l, g]) => (
-              <button key={g} onClick={() => setPickVar(g)} aria-pressed={g === curVar} className="rounded-full border-2 px-3 py-1 text-sm font-bold"
-                style={g === curVar ? { borderColor: BOARD_PINK, background: '#FDEEF2', color: '#2B2326' } : { borderColor: '#E7E1E3', background: '#fff', color: '#5B5054' }}>{l}</button>
-            ))}</div>}
-            <div className="mt-2.5">{day
-              ? <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${curKid ? 220 : 150}px, 1fr))` }}>{shown.map(b => <Card key={b.id} b={b} label={(b.name || '').split(' · ').slice(0, -1).join(' · ') || b.name} />)}</div>
-              : grid(shown)}</div>
-          </>);
-        } else if (q) {
+        const H = ({ children }) => <h4 className="text-xs font-bold text-stone-500 mt-4 mb-1.5">{children}</h4>;
+        const backBar = (title, n) => (
+          <div className="flex items-center gap-2 mt-3">
+            <button onClick={() => { setPickArea(null); setPickGrp(undefined); }} className="flex items-center gap-1 text-sm font-bold text-stone-500 px-2 py-1.5 rounded-lg hover:bg-stone-100 flex-none"><ChevronLeft className="w-4 h-4" /> 처음</button>
+            <b className="text-base text-stone-900 min-w-0 truncate">{title}</b>
+            {n != null && <span className="text-xs text-stone-500 flex-none">판 {n}개</span>}
+          </div>);
+        const bigBtn = (key, label, sub, onClick, on) => (
+          <button key={key} onClick={onClick} className="flex items-center gap-2 rounded-xl border-2 bg-white px-3 py-3 text-left min-w-0"
+            style={on ? { borderColor: BOARD_PINK, background: '#FDEEF2' } : { borderColor: '#E7E1E3' }}>
+            <span className="min-w-0 flex-1">
+              <span className="block text-base font-bold text-stone-800 leading-snug break-words">{label}</span>
+              <span className="block text-[11px] text-stone-500">{sub}</span>
+            </span>
+            <ChevronDown className="w-4 h-4 -rotate-90 text-stone-400 flex-none" />
+          </button>);
+        const bigGrid = (els) => <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>{els}</div>;
+        const kidPage = String(pickGrp || '').startsWith('kid:') ? kids.find(k => `kid:${k.id}` === pickGrp) : null;
+        const areaCount = (x) => (x.groups ? listed.filter(b => x.groups.includes(b.group || '기본 판')).length : 0) + ownIn(x.k).length;
+        if (q) {
           const hits = [...boards, ...listed].filter(b => (b.name || '').includes(q) || (b.group || '').includes(q));
-          body = hits.length ? (<><h4 className="text-xs font-bold text-stone-500 mt-3 mb-1.5">‘{q}’ 찾은 판 {hits.length}개</h4>{grid(hits)}</>) : <p className="text-sm text-stone-400 py-6 text-center">‘{q}’이(가) 들어간 판이 없어요.</p>;
+          body = hits.length ? (<><H>‘{q}’ 찾은 판 {hits.length}개</H>{grid(hits)}</>) : <p className="text-sm text-stone-400 py-6 text-center">‘{q}’이(가) 들어간 판이 없어요.</p>;
+        } else if (kidPage) {
+          const bs = kidBoards(kidPage.id);
+          body = (<>{backBar(`${kidPage.name} 판`, bs.length)}<div className="mt-2.5">{grid(bs)}</div></>);
+        } else if (pickArea && areas.find(x => x.k === pickArea && x.groups)) {
+          // 큰 목록 안: 묶음마다 제목을 달고 판을 모두 펼쳐 보여 줌
+          const a = areas.find(x => x.k === pickArea);
+          const units = [...new Set(a.groups.map(unitOf))].filter(u => unitBoards(u).length);
+          const own = ownIn(a.k);
+          const curVar = pickVar || (board && isDay(board.group) ? board.group : DAY[0][1]);
+          body = (<>
+            {backBar(a.name.replace(/^\S+\s/, ''), areaCount(a))}
+            {units.map(u => {
+              const day = u === '나의 하루';
+              const bs = unitBoards(u).filter(b => !day || b.group === curVar);
+              return <div key={u}>
+                <H>{unitName(u)}</H>
+                {day && <div className="flex gap-1.5 flex-wrap mb-2">{DAY.map(([l, g]) => (
+                  <button key={g} onClick={() => setPickVar(g)} aria-pressed={g === curVar} className="rounded-full border-2 px-3 py-1 text-sm font-bold"
+                    style={g === curVar ? { borderColor: BOARD_PINK, background: '#FDEEF2', color: '#2B2326' } : { borderColor: '#E7E1E3', background: '#fff', color: '#5B5054' }}>{l}</button>
+                ))}</div>}
+                {day ? <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${curKid ? 220 : 150}px, 1fr))` }}>{bs.map(b => <Card key={b.id} b={b} label={(b.name || '').split(' · ').slice(0, -1).join(' · ') || b.name} />)}</div> : grid(bs)}
+              </div>;
+            })}
+            {own.length > 0 && <><H>내가 저장한 판</H>{grid(own)}</>}
+          </>);
         } else {
-          const a = areas.find(x => x.k === curArea) || areas[0];
+          // 첫 화면
+          const recent = recentIds.map(id => boards.find(b => b.id === id) || listed.find(b => b.id === id)).filter(Boolean).slice(0, 6);
+          const ks = kids.filter(k => kidBoards(k.id).length);
           body = (<>
             {curKid && (<>
-              <h4 className="text-xs font-bold mt-3 mb-1.5" style={{ color: '#9A6B00' }}>⭐ {curKid.name} 자주 쓰는 판</h4>
+              <h4 className="text-xs font-bold mt-4 mb-1.5" style={{ color: '#9A6B00' }}>⭐ {curKid.name} 자주 쓰는 판</h4>
               {favBoards.length ? grid(favBoards) : <p className="text-sm text-stone-400">아직 없어요. 판을 열고 ☰ 메뉴에서 ☆을 눌러 넣어요.</p>}
             </>)}
-            <div className="flex gap-1.5 overflow-x-auto py-2.5 mt-1">
-              {areas.map(x => (
-                <button key={x.k} onClick={() => setPickArea(x.k)} aria-pressed={x.k === a?.k}
-                  ref={(el) => { if (el && x.k === a?.k) { try { const bx = el.parentNode; bx.scrollLeft = Math.max(0, el.offsetLeft - bx.offsetLeft - bx.clientWidth / 2 + el.offsetWidth / 2); } catch {} } }}
-                  className="flex-none rounded-full border-2 px-3 py-1 text-sm font-bold whitespace-nowrap"
-                  style={x.k === a?.k ? { borderColor: BOARD_PINK, background: '#FDEEF2', color: '#2B2326' } : { borderColor: '#E7E1E3', background: '#fff', color: '#5B5054' }}>{x.name}</button>
-              ))}
-            </div>
-            {a && a.k === 'mine' && (<>
-              <div className="grid gap-2 mt-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
-                {kids.map(k => { const n = kidBoards(k.id).length; return n ? (
-                  <button key={k.id} onClick={() => setPickGrp(`kid:${k.id}`)} className="flex items-center gap-2 rounded-xl border-2 bg-white p-1.5 text-left min-w-0"
-                    style={board && !board.builtin && kidOf(board)?.id === k.id ? { borderColor: BOARD_PINK, background: '#FDEEF2' } : { borderColor: '#E7E1E3' }}>
-                    <span className="w-11 h-11 flex-none rounded-lg flex items-center justify-center border border-stone-200" style={{ background: '#FDEEF2', color: BOARD_PINK }}><FolderOpen className="w-6 h-6" /></span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-bold text-stone-800 leading-snug break-words">{k.name}</span>
-                      <span className="block text-[11px] text-stone-500">판 {n}개</span>
-                    </span>
-                    <ChevronDown className="w-4 h-4 -rotate-90 text-stone-400 flex-none" />
-                  </button>) : null; })}
-              </div>
-            </>)}
-            {a && a.groups && (() => {
-              const units = [...new Set(a.groups.map(unitOf))].filter(u => unitBoards(u).length);
-              const own = ownIn(a.k);
-              return <><div className="grid gap-2 mt-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
-                {units.map(u => { const bs = unitBoards(u); return bs.length === 1 ? <Card key={u} b={bs[0]} /> : <GroupCard key={u} u={u} />; })}
-              </div>
-              {own.length > 0 && <><h4 className="text-xs font-bold text-stone-500 mt-4 mb-1.5">내가 저장한 판</h4>{grid(own)}</>}</>;
-            })()}
+            {recent.length > 0 && <><H>최근에 쓴 판</H>{grid(recent)}</>}
+            {ks.length > 0 && <><H>🧒 아이 판</H>{bigGrid(ks.map(k => bigBtn(k.id, k.name, `판 ${kidBoards(k.id).length}개`, () => setPickGrp(`kid:${k.id}`), board && !board.builtin && kidOf(board)?.id === k.id)))}</>}
+            <H>전체 판</H>
+            {bigGrid(areas.filter(x => x.groups).map(x => bigBtn(x.k, x.name, `판 ${areaCount(x)}개`, () => { setPickArea(x.k); setPickVar(null); }, !!board && areaOf(board) === x.k)))}
           </>);
         }
         return (
