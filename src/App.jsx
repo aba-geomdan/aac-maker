@@ -7041,7 +7041,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
           </div>
           <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
             {fb.map(b => { const th = boardThumb(b); return (
-              <button key={b.id} onClick={() => { setActiveId(b.id); setMode('use'); setHome(false); }}
+              <button key={b.id} onClick={() => { setActiveId(b.id); setMode('use'); setHome(false); pushRecent(b.id); }}
                 className="rounded-2xl border-2 border-stone-200 bg-white p-2 flex flex-col items-center gap-1.5 text-center hover:border-pink-300 active:scale-[0.98] transition">
                 {th ? <img src={th} alt="" className="w-full aspect-[4/3] object-contain rounded-xl bg-white" draggable={false} />
                   : <span className="w-full aspect-[4/3] rounded-xl flex items-center justify-center" style={{ background: '#FDEEF2', color: BOARD_PINK }}><FolderOpen className="w-8 h-8" /></span>}
@@ -7511,7 +7511,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
           saveKids(kids.map(k => k.id === curKid.id ? { ...k, fav: cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id] } : k));
         };
         const Card = ({ b, label }) => {
-          const th = b.thumb || (b.builtin ? '' : (b.cells || []).map((c, i) => (c.cardId ? cardMap[c.cardId]?.image : c.image)).find(Boolean));
+          const th = boardThumb(b);
           const inFav = !!curKid && favIds.includes(b.id);
           return (
             <div className="flex items-center gap-1 rounded-xl border-2 bg-white min-w-0 pr-1.5"
@@ -7571,7 +7571,9 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
           body = hits.length ? (<><H>‘{q}’ 찾은 판 {hits.length}개</H>{grid(hits)}</>) : <p className="text-sm text-stone-400 py-6 text-center">‘{q}’이(가) 들어간 판이 없어요.</p>;
         } else if (kidPage) {
           const bs = kidBoards(kidPage.id);
-          body = (<>{backBar(`${kidPage.name} 판`, bs.length)}<div className="mt-2.5">{grid(bs)}</div></>);
+          const tail = ` (${kidPage.name})`;
+          body = (<>{backBar(`${kidPage.name} 판`, bs.length)}<div className="mt-2.5 grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${curKid ? 220 : 150}px, 1fr))` }}>
+            {bs.map(b => <Card key={b.id} b={b} label={(b.name || '').endsWith(tail) && b.name.length > tail.length ? b.name.slice(0, -tail.length) : b.name} />)}</div></>);
         } else if (pickArea && areas.find(x => x.k === pickArea && x.groups)) {
           // 큰 목록 안: 묶음마다 제목을 달고 판을 모두 펼쳐 보여 줌
           const a = areas.find(x => x.k === pickArea);
@@ -7580,10 +7582,13 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
           const curVar = pickVar || (board && isDay(board.group) ? board.group : DAY[0][1]);
           body = (<>
             {backBar(a.name.replace(/^\S+\s/, ''), areaCount(a))}
-            {units.map(u => {
+            {units.length > 3 && <div className="flex gap-1.5 flex-wrap mt-2.5">{units.map((u, ui) => (
+              <button key={u} onClick={() => { try { document.getElementById(`pick-unit-${ui}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch {} }}
+                className="rounded-full border border-stone-300 bg-white px-2.5 py-1 text-xs font-bold text-stone-600">{unitName(u)}</button>))}</div>}
+            {units.map((u, ui) => {
               const day = u === '나의 하루';
               const bs = unitBoards(u).filter(b => !day || b.group === curVar);
-              return <div key={u}>
+              return <div key={u} id={`pick-unit-${ui}`} className="scroll-mt-2">
                 <H>{unitName(u)}</H>
                 {day && <div className="flex gap-1.5 flex-wrap mb-2">{DAY.map(([l, g]) => (
                   <button key={g} onClick={() => setPickVar(g)} aria-pressed={g === curVar} className="rounded-full border-2 px-3 py-1 text-sm font-bold"
