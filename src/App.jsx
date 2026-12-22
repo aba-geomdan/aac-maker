@@ -6734,11 +6734,13 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
             </div>
           ) : (board.seq && mode === 'use') ? (
             <div className="rounded-2xl border-2 border-stone-200 bg-white p-2 sm:p-3 flex items-center justify-center gap-2 sm:gap-3 flex-wrap">
+              {(img || page.text) && (<>
               <button onClick={() => speakText(page.text)} className="flex flex-col items-center gap-1 min-w-0" style={{ width: large ? 300 : 210, maxWidth: '42%' }}>
                 {img && <img src={img} alt={page.text} className="w-full object-contain rounded-xl" draggable={false} />}
                 {page.text && <span className={`font-bold text-stone-800 text-center break-keep ${large ? 'text-xl' : 'text-sm sm:text-base'}`}>{page.text}</span>}
               </button>
               <svg viewBox="0 0 60 40" className="flex-none hidden sm:block" style={{ width: large ? 48 : 32 }} aria-hidden="true"><path d="M4 20h40" stroke={BOARD_PINK} strokeWidth="7" strokeLinecap="round" /><path d="M36 6l18 14-18 14z" fill={BOARD_PINK} /></svg>
+              </>)}
               <div className="flex-1 min-w-0 flex flex-col gap-1" style={{ minWidth: 200 }}>
                 <div className="flex gap-1.5 sm:gap-2 justify-center">
                   {(page.answer || []).map((l, j) => {
@@ -6959,9 +6961,9 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
               {sortMode && v.label ? (() => {
                 const got = targetPages.filter(k => score[k] !== undefined && pageAns(pages[k]).includes(v.label));
                 return (<>
-                  <span className="flex items-center gap-1.5 w-full">
-                    {v.image && <img src={v.image} alt="" className={`object-contain ${large ? 'w-12 h-12' : 'w-9 h-9'}`} draggable={false} />}
-                    <span className={`font-bold text-stone-800 leading-tight text-left ${large ? 'text-lg sm:text-xl' : 'text-sm sm:text-base'}`}>{v.label}</span>
+                  <span className="flex flex-col items-center gap-1 w-full">
+                    {v.image && <img src={v.image} alt="" className={`object-contain w-full aspect-[4/3] ${large ? 'max-w-[220px]' : 'max-w-[170px]'}`} draggable={false} />}
+                    <span className={`font-bold text-stone-800 leading-tight text-center ${large ? 'text-lg sm:text-xl' : 'text-sm sm:text-base'}`}>{v.label}</span>
                   </span>
                   <span className="grid gap-1 w-full mt-1.5" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${large ? 48 : 36}px, 1fr))` }}>
                     {got.map(k => { const im = pageImg(pages[k]); return im ? <img key={k} src={im} alt={pages[k].text || ''} className="w-full aspect-square object-contain rounded-md border border-stone-200 bg-white" draggable={false} /> : null; })}
@@ -7478,12 +7480,12 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
       {showPicker && (() => {
         const AREAS = [
           { k: 'play', name: '🧸 놀이', groups: ['기본 놀이판 (틈새톡톡)', '놀이 AAC (톡톡 붙이고 조물조물)', '톡톡 AAC PLAY (아하쌤)', '엄마 로봇을 움직여요 (이어짐)'] },
-          { k: 'life', name: '🏠 생활', groups: ['상황별 포켓 AAC (틈새톡톡)', '생활동화 AAC 거실 (이어짐)', '생활동화 AAC 어린이집 (이어짐)', '나의 하루 · 여아 그림 (이어짐)', '나의 하루 · 여아 실사 (이어짐)', '나의 하루 · 남아 그림 (이어짐)', '나의 하루 · 남아 실사 (이어짐)', '오늘도 스스로 준비해요 (이어짐)', '차근차근 순서놀이 (이어짐)', '생활 표지판', '끝말잇기', '그림을 보고 대답해요 (이어짐)'] },
-          { k: 'body', name: '🩹 몸 · 아파요', groups: ['아파요 다쳤어요 (칩판)', '아파요 다쳤어요 (그림 보고 말하기)', '신체 부위 AAC 아파요 (이어짐)', '신체 부위 공부 (다원쌤)', '어디가 아파요 (도치쌤)'] },
-          { k: 'feel', name: '😊 기분 · 하는 말', groups: ['아하! 한 판으로 말해요 (아하쌤)', '기분', '어떤 표정일까요 (언어더하기)', '표정', '이럴 때 무슨 말 해야 돼?', '학교에서 뭐라고 말해요', '이렇게 하면 어떤 기분일까요 (이어짐)', '학교생활 대화 (요구하기)', '이거 해도 돼? (연화쌤)'] },
-          { k: 'verb', name: '🏃 동사', groups: ['만 3세 고빈도 동사', '하고 있어요 · 다 했어요 (이어짐)', '그림 보고 문장 만들기 (이어짐)', '고빈도 동사 사진 (꽁꽁쌤)', '시제를 공부해요 (주아이몰)', '내가 했어요 · 친구에게 해 줬어요 (이어짐)'] },
-          { k: 'story', name: '📖 이야기', groups: ['이야기책', '이야기 순서 맞추기', '반대말 동화', '사계절 동화'] },
-          { k: 'think', name: '🧩 생각하기', groups: ['어디에 들어가?', '딱 맞는 짝을 찾아요', '무엇이 필요할까요? (꽁꽁쌤)', '형용사 반의어 (꽁꽁쌤)', '무슨 일이 생길까요 (이어짐)', '필요한 물건 넣어 말하기 (이어짐)', '왜냐하면', '~하려고 말해요', '빠진 부분 찾기', '어디에 있어?', '날씨와 계절', '맞아요 틀려요 몰라요 (다원쌤)', '필수매칭 기초프로그램 (틈새톡톡)', '상자 안에 있어요 (이어짐)', '듣고 생각해요 (띠용쌤)'] },
+          { k: 'life', name: '🏠 생활', groups: ['상황별 포켓 AAC (틈새톡톡)', '생활동화 AAC 거실 (이어짐)', '생활동화 AAC 어린이집 (이어짐)', '나의 하루 · 여아 그림 (이어짐)', '나의 하루 · 여아 실사 (이어짐)', '나의 하루 · 남아 그림 (이어짐)', '나의 하루 · 남아 실사 (이어짐)', '오늘도 스스로 준비해요 (이어짐)', '차근차근 순서놀이 (이어짐)', '생활 표지판', '끝말잇기', '그림을 보고 대답해요 (이어짐)', '그림으로 이어가는 대화 (이어짐)', '함께 하고 싶어? (이어짐)'] },
+          { k: 'body', name: '🩹 몸 · 아파요', groups: ['아파요 다쳤어요 (칩판)', '아파요 다쳤어요 (그림 보고 말하기)', '신체 부위 AAC 아파요 (이어짐)', '신체 부위 공부 (다원쌤)', '어디가 아파요 (도치쌤)', '몸 그림 보고 말하기'] },
+          { k: 'feel', name: '😊 기분 · 하는 말', groups: ['아하! 한 판으로 말해요 (아하쌤)', '기분', '어떤 표정일까요 (언어더하기)', '표정', '이럴 때 무슨 말 해야 돼?', '학교에서 뭐라고 말해요', '이렇게 하면 어떤 기분일까요 (이어짐)', '학교생활 대화 (요구하기)', '이거 해도 돼? (연화쌤)', '기분 그림 보고 말하기'] },
+          { k: 'verb', name: '🏃 동사', groups: ['만 3세 고빈도 동사', '하고 있어요 · 다 했어요 (이어짐)', '그림 보고 문장 만들기 (이어짐)', '고빈도 동사 사진 (꽁꽁쌤)', '시제를 공부해요 (주아이몰)', '내가 했어요 · 친구에게 해 줬어요 (이어짐)', '세 단어로 말해요 (sunsoo)'] },
+          { k: 'story', name: '📖 이야기', groups: ['이야기책', '이야기 순서 맞추기', '반대말 동화', '사계절 동화', '이야기 이해하기 (sunsoo)', '순서를 배워요 (다원쌤)'] },
+          { k: 'think', name: '🧩 생각하기', groups: ['어디에 들어가?', '딱 맞는 짝을 찾아요', '무엇이 필요할까요? (꽁꽁쌤)', '형용사 반의어 (꽁꽁쌤)', '무슨 일이 생길까요 (이어짐)', '필요한 물건 넣어 말하기 (이어짐)', '왜냐하면', '~하려고 말해요', '빠진 부분 찾기', '어디에 있어?', '날씨와 계절', '맞아요 틀려요 몰라요 (다원쌤)', '필수매칭 기초프로그램 (틈새톡톡)', '상자 안에 있어요 (이어짐)', '듣고 생각해요 (띠용쌤)', '같은 종류끼리 모아요 (몽실쌤)', '무엇이 필요할까요? (나무쌤)', '이럴 때 어떻게 해요'] },
         ];
         const listed = builtins.filter(b => !b.unlisted);
         const known = new Set(AREAS.flatMap(a => a.groups));
