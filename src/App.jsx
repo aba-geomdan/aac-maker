@@ -5712,6 +5712,14 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     try { mq.addEventListener('change', on); } catch { try { mq.addListener(on); } catch {} }
     return () => { try { mq.removeEventListener('change', on); } catch { try { mq.removeListener(on); } catch {} } };
   }, []);
+  // 가로로 눕힌 태블릿·노트북(화면 높이가 낮음): 이야기 판의 그림과 보기를 한 화면에 들어오게 줄임
+  const [land, setLand] = useState(() => { try { return window.matchMedia('(orientation: landscape) and (max-height: 900px) and (min-width: 700px)').matches; } catch { return false; } });
+  useEffect(() => {
+    let mq; try { mq = window.matchMedia('(orientation: landscape) and (max-height: 900px) and (min-width: 700px)'); } catch { return undefined; }
+    const on = () => setLand(mq.matches);
+    try { mq.addEventListener('change', on); } catch { try { mq.addListener(on); } catch {} }
+    return () => { try { mq.removeEventListener('change', on); } catch { try { mq.removeListener(on); } catch {} } };
+  }, []);
   const [showVoice, setShowVoice] = useState(false); // 목소리 고르기 창
   const [showLibrary, setShowLibrary] = useState(false); // 자료실
   const [showPiano, setShowPiano] = useState(false); // 색깔 피아노
@@ -6816,7 +6824,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
           <button onClick={() => mode === 'edit' ? setPickPage(true) : speakText(hideText ? (qs[0] || '') : page.text)}
             className="rounded-2xl border-2 border-stone-200 bg-white p-2 flex flex-col items-center justify-center gap-2">
             {img
-              ? <img src={img} alt={page.text} className={`w-full object-contain rounded-xl ${large ? 'max-h-[48vh]' : 'max-h-72'}`} draggable={false} />
+              ? <img src={img} alt={page.text} className={`w-full object-contain rounded-xl ${land ? (large ? 'max-h-[30vh]' : 'max-h-[26vh]') : (large ? 'max-h-[48vh]' : 'max-h-72')}`} draggable={false} />
               : <span className="py-12 text-stone-400 text-sm flex flex-col items-center gap-1"><ImageIcon className="w-8 h-8" />{mode === 'edit' ? '눌러서 그림 넣기' : '그림 없음'}</span>}
             {page.text && !hideText && <span className={`font-bold text-stone-800 text-center ${large ? 'text-2xl sm:text-3xl' : 'text-lg sm:text-xl'}`}>{page.text}</span>}
           </button>
@@ -6954,11 +6962,21 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     if (!board) return null;
     if (!board.cells) return <div className="py-16 text-center text-stone-500 text-sm">판을 불러오는 중…</div>;
     const whoCells = frameSlots && frameSlots.includes('who') ? (board.frameWho || []) : [];
+    // 가로 화면의 이야기 판: 보기가 6개 이하면 한 줄로 펼쳐 한 화면에 들어오게
+    const landN = (useCells || board.cells || []).length;
+    const landCols = (land && isStory && mode === 'use' && !narrow) ? (landN <= 6 ? Math.max(landN, 3) : (board.cols || 4)) : 0;
     return (<>
       {frameSlots ? renderFrameBar(large) : renderSentenceBar(large)}
       {moreMsg && practiceOn && <p className="text-center font-black mb-2" style={{ color: '#2E9E5B', fontSize: large ? 22 : 17 }}>{moreMsg}</p>}
       {!isStory && cellSets && mode === 'use' && <div className="mb-3 flex justify-end">{renderPractice(large)}</div>}
-      <div className="grid gap-2 sm:gap-3" style={{ gridTemplateColumns: `repeat(${narrow ? Math.min(board.cols || 4, 3) : (board.cols || 4)}, minmax(0, 1fr))` }}>
+      <div className="grid gap-2 sm:gap-3" style={{ gridTemplateColumns: `repeat(${landCols || (narrow ? Math.min(board.cols || 4, 3) : (board.cols || 4))}, minmax(0, 1fr))`,
+        ...((() => {
+          // 가로 화면의 이야기 판: 보기 칸이 화면 아래로 잘리지 않게 칸 크기를 남은 높이에 맞춤
+          if (!(land && isStory && mode === 'use')) return {};
+          const cn = landCols;
+          const rows = Math.max(1, Math.ceil((useCells || board.cells || []).length / cn));
+          return { maxWidth: `max(360px, calc((100vh - ${large ? 560 : 540}px) / ${rows} * ${cn}))`, marginLeft: 'auto', marginRight: 'auto' };
+        })()) }}>
         {whoCells.map((c, j) => (
           <button key={'who' + j} onClick={() => frameTap(c.label, c.image)}
             className="relative rounded-2xl border-[3px] bg-white flex flex-col p-1.5 pt-2.5 aspect-square items-center justify-center overflow-hidden transition active:scale-95"
