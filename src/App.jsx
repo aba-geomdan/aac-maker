@@ -4519,6 +4519,14 @@ function makeThumb(src, size = 240) {
     im.src = src;
   });
 }
+// 판 목록의 대표 그림을 목록 안에 통째로 넣지 않고 저장 공간(builtin/thumb/)에 따로 둠 → 목록이 가벼워져 앱이 빨리 열림
+async function thumbToShared(dataUrl) {
+  if (!dataUrl || !/^data:image\//.test(dataUrl)) return dataUrl;
+  const path = `builtin/thumb/${await sha1Hex(dataUrl)}.jpg`;
+  const blob = dataUrlToBlob(dataUrl);
+  const ok = blob ? await sharedMediaUpload(path, new File([blob], 'thumb.jpg', { type: blob.type || 'image/jpeg' })) : false;
+  return ok ? SHIMG + path : dataUrl;
+}
 // ----- 기본 판 올리기 창 (관리자 전용) -----
 const BuiltinUploadModal = ({ count, onDone, onClose }) => {
   const [busy, setBusy] = useState('');
@@ -4571,7 +4579,7 @@ const BuiltinUploadModal = ({ count, onDone, onClose }) => {
       return '';
     };
     const thumbs = {};
-    for (const b of list) { if (!b.unlisted) thumbs[b.id] = await makeThumb(firstImg(b)); }
+    for (const b of list) { if (!b.unlisted) thumbs[b.id] = await thumbToShared(await makeThumb(firstImg(b))); }
     // 판 그림은 저장 공간에 따로 올리고 판에는 경로만 (같은 그림은 한 번만 올림, 이미 올라간 그림은 건너뜀)
     const imgJobs = new Map(); // dataURL → path
     for (const b of list) walkStrings(b, v => { if (/^data:image\//.test(v) && !imgJobs.has(v)) imgJobs.set(v, null); return undefined; });
@@ -4653,6 +4661,28 @@ const BuiltinUploadModal = ({ count, onDone, onClose }) => {
       + (vidFail ? `\n영상 ${vidFail}개는 올라가지 않았어요. 다시 올려 주세요.` : ''));
     onDone();
   };
+  const lighten = async () => {
+    setBusy('판 목록 불러오는 중…');
+    const prev = await sharedGet(SHARED_INDEX_KEY);
+    if (prev.error || !prev.value) { setBusy(''); safeAlert('판 목록을 불러오지 못했어요. 다시 시도해 주세요.'); return; }
+    let list = [];
+    try { list = (JSON.parse(prev.value) || []).filter(o => o && o.id); } catch { setBusy(''); safeAlert('판 목록을 읽지 못했어요.'); return; }
+    const todo = list.filter(o => typeof o.thumb === 'string' && /^data:image\//.test(o.thumb));
+    if (!todo.length) { setBusy(''); safeAlert('이미 가벼운 목록이에요. 바꿀 그림이 없어요.'); return; }
+    let done = 0, fail = 0;
+    for (const o of todo) {
+      const v = await thumbToShared(o.thumb);
+      if (v === o.thumb) fail++; else o.thumb = v;
+      done++;
+      if (done % 10 === 0) setBusy(`대표 그림 ${done}/${todo.length}장 옮기는 중`);
+    }
+    setBusy('판 목록 저장하는 중…');
+    const ok = await sharedSet(SHARED_INDEX_KEY, JSON.stringify(list));
+    setBusy('');
+    if (!ok) { safeAlert('판 목록을 저장하지 못했어요. 다시 시도해 주세요.'); return; }
+    safeAlert(`판 목록을 가볍게 했어요. (대표 그림 ${todo.length - fail}장을 옮겼어요${fail ? `, ${fail}장은 그대로예요` : ''})`);
+    onDone();
+  };
   const removeAll = async () => {
     if (!safeConfirm('기본 판을 모두 내릴까요?\n모든 선생님 화면에서 기본 판이 사라져요. (내 판으로 복사한 판의 그림도 안 보이게 돼요)')) return;
     setBusy('내리는 중…');
@@ -4691,7 +4721,10 @@ const BuiltinUploadModal = ({ count, onDone, onClose }) => {
             </div>
             <input ref={fileRef} type="file" accept="application/json,.json,video/*,.mp4,.mov,.m4v,.webm" multiple className="hidden" onChange={onFile} />
             <div className="flex justify-between gap-2 pt-1">
-              <button onClick={removeAll} disabled={!count} className="px-3 py-2 rounded-lg border border-stone-300 text-sm text-red-600 disabled:opacity-40">기본 판 모두 내리기</button>
+              <div className="flex gap-2">
+                <button onClick={removeAll} disabled={!count} className="px-3 py-2 rounded-lg border border-stone-300 text-sm text-red-600 disabled:opacity-40">기본 판 모두 내리기</button>
+                <button onClick={lighten} disabled={!count} className="px-3 py-2 rounded-lg border border-stone-300 text-sm text-stone-700 disabled:opacity-40">판 목록 가볍게 하기</button>
+              </div>
               <button onClick={() => fileRef.current?.click()} className="px-4 py-2 rounded-lg text-white text-sm font-bold flex items-center gap-1.5" style={{ background: BOARD_PINK }}>
                 <Upload className="w-4 h-4" /> 파일 고르기
               </button>
@@ -5604,7 +5637,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     try {
       const idx = await sharedGet(SHARED_INDEX_KEY);
       if (idx.error || !idx.value) return [];
-      const list = JSON.parse(idx.value) || [];
+      const list = await resolveSharedImages(JSON.parse(idx.value) || []);
       const hres = await dataList(BUILTIN_HIDDEN_PREFIX);
       const hmap = {};
       for (const row of (hres.rows || [])) { try { hmap[row.key.slice(BUILTIN_HIDDEN_PREFIX.length)] = JSON.parse(row.value) || {}; } catch {} }
