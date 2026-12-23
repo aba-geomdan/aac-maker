@@ -6295,6 +6295,61 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId, board?.pages]);
   const isStory = board?.kind === 'story';
+  // 가로 화면의 이야기 판: 그린 뒤 보기 칸 아래쪽이 화면 밖으로 나가면, 남은 높이에 맞게 칸 폭을 줄임
+  const landGridRefs = useRef({});
+  const [landFitAll, setLandFitAll] = useState({}); // { n: 보통 화면, l: 크게 보기 } 각각 { key, cols, img, w }
+  const landFitOf = (large) => { const f = landFitAll[large ? 'l' : 'n']; return f && f.key === landFitKey(large) ? f : null; };
+  const landFitKey = (large) => `${activeId}|${storyPage}|${large ? 1 : 0}|${practiceOn ? 1 : 0}`;
+  useEffect(() => {
+    if (!(land && isStory && mode === 'use')) return undefined;
+    const id = requestAnimationFrame(() => {
+      ['n', 'l'].forEach((k) => {
+        const el = landGridRefs.current[k];
+        if (!el || !el.isConnected || !el.offsetParent) return;
+        const key = landFitKey(k === 'l');
+        const r = el.getBoundingClientRect();
+        const sc = k === 'l' ? 0 : (window.scrollY || 0);
+        const over = (r.bottom + sc) - window.innerHeight + 14; // 화면 아래로 넘친 만큼
+        if (over <= 1) return;
+        const cells = [...el.children].filter((c) => c.offsetParent);
+        const n = cells.length;
+        if (!n) return;
+        const cur = (landFitAll[k] && landFitAll[k].key === key) ? landFitAll[k] : { cols: 0, img: 0, w: 0 };
+        const nowCols = (getComputedStyle(el).gridTemplateColumns || '').split(' ').filter(Boolean).length || 1;
+        const gap = parseFloat(getComputedStyle(el).columnGap) || 8;
+        const W = (el.parentElement || el).getBoundingClientRect().width;
+        // 칸 높이 ÷ 폭 (글자가 두 줄인 칸이 있으면 그 칸 기준)
+        const ratio = Math.max(...cells.map((c) => { const b = c.getBoundingClientRect(); return b.width ? b.height / b.width : 1; }));
+        const avail = window.innerHeight - 14 - (r.top + sc);
+        const need = (c) => { const rows = Math.ceil(n / c); return rows * ((W - gap * (c - 1)) / c) * ratio + gap * (rows - 1); };
+        const cw = (c, w = W) => (w - gap * (c - 1)) / c;
+        // 1) 칸이 너무 작아지지 않는 만큼(110px) 한 줄에 칸을 더 놓아서 줄 수를 줄임
+        const maxC = Math.max(nowCols, Math.min(n, 8));
+        let cols = nowCols;
+        while (cols < maxC && need(cols) > avail && cw(cols + 1) >= 110) cols += 1;
+        let w = 0, img = cur.img;
+        if (need(cols) > avail) {
+          // 2) 그래도 넘치면 칸 폭을 남은 높이에 맞추고, 칸이 너무 작아지면 위의 큰 그림을 먼저 줄임 (120px까지)
+          const rows = Math.ceil(n / cols);
+          let cellW = (avail - gap * (rows - 1)) / (rows * ratio);
+          const sceneEl = document.querySelector(`[data-land-scene="${k}"]`);
+          if (cellW < 130 && sceneEl) {
+            const ih = sceneEl.getBoundingClientRect().height;
+            const deficit = (130 - cellW) * rows * ratio;
+            const want = Math.max(120, Math.floor(ih - deficit));
+            if (want < ih - 1) { img = want; cellW += (ih - want) / (rows * ratio); }
+          }
+          cellW = Math.max(88, cellW);
+          w = Math.floor(cellW * cols + gap * (cols - 1));
+          if (w >= W - 2) w = 0;
+        }
+        const nc = cols !== nowCols ? cols : cur.cols;
+        const nw = w || (cur.w && cols === nowCols ? cur.w : 0);
+        if (img !== cur.img || nc !== cur.cols || nw !== cur.w) setLandFitAll((p) => ({ ...p, [k]: { key, cols: nc, img, w: nw } }));
+      });
+    });
+    return () => cancelAnimationFrame(id);
+  });
   // 쪽마다 다른 답 칸(pages[].cells): 수업 화면에서는 그 쪽의 칸을 판 칸 대신 보여 줌
   const pageCellsNow = (isStory && (mode === 'use' || mode === 'edit')) ? (() => { const ps = board.pages || []; const pg = ps[Math.min(storyPage, Math.max(0, ps.length - 1))]; return Array.isArray(pg?.cells) && pg.cells.length ? pg.cells : null; })() : null;
   // 칸마다 질문 번호(q)가 있는 판: 질문을 누르면 그 질문의 답 칸만 보임 (아무것도 안 누르면 모두 보임)
@@ -6824,7 +6879,8 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
           <button onClick={() => mode === 'edit' ? setPickPage(true) : speakText(hideText ? (qs[0] || '') : page.text)}
             className="rounded-2xl border-2 border-stone-200 bg-white p-2 flex flex-col items-center justify-center gap-2">
             {img
-              ? <img src={img} alt={page.text} className={`w-full object-contain rounded-xl ${land ? (large ? 'max-h-[30vh]' : 'max-h-[26vh]') : (large ? 'max-h-[48vh]' : 'max-h-72')}`} draggable={false} />
+              ? <img src={img} alt={page.text} data-land-scene={large ? 'l' : 'n'} className={`w-full object-contain rounded-xl ${land ? (large ? 'max-h-[30vh]' : 'max-h-[26vh]') : (large ? 'max-h-[48vh]' : 'max-h-72')}`}
+                  style={land && landFitOf(large)?.img ? { maxHeight: landFitOf(large).img } : undefined} draggable={false} />
               : <span className="py-12 text-stone-400 text-sm flex flex-col items-center gap-1"><ImageIcon className="w-8 h-8" />{mode === 'edit' ? '눌러서 그림 넣기' : '그림 없음'}</span>}
             {page.text && !hideText && <span className={`font-bold text-stone-800 text-center ${large ? 'text-2xl sm:text-3xl' : 'text-lg sm:text-xl'}`}>{page.text}</span>}
           </button>
@@ -6969,14 +7025,8 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
       {frameSlots ? renderFrameBar(large) : renderSentenceBar(large)}
       {moreMsg && practiceOn && <p className="text-center font-black mb-2" style={{ color: '#2E9E5B', fontSize: large ? 22 : 17 }}>{moreMsg}</p>}
       {!isStory && cellSets && mode === 'use' && <div className="mb-3 flex justify-end">{renderPractice(large)}</div>}
-      <div className="grid gap-2 sm:gap-3" style={{ gridTemplateColumns: `repeat(${landCols || (narrow ? Math.min(board.cols || 4, 3) : (board.cols || 4))}, minmax(0, 1fr))`,
-        ...((() => {
-          // 가로 화면의 이야기 판: 보기 칸이 화면 아래로 잘리지 않게 칸 크기를 남은 높이에 맞춤
-          if (!(land && isStory && mode === 'use')) return {};
-          const cn = landCols;
-          const rows = Math.max(1, Math.ceil((useCells || board.cells || []).length / cn));
-          return { maxWidth: `max(360px, calc((100vh - ${large ? 560 : 540}px) / ${rows} * ${cn}))`, marginLeft: 'auto', marginRight: 'auto' };
-        })()) }}>
+      <div className="grid gap-2 sm:gap-3" style={{ gridTemplateColumns: `repeat(${(landFitOf(large)?.cols) || landCols || (narrow ? Math.min(board.cols || 4, 3) : (board.cols || 4))}, minmax(0, 1fr))`,
+        ...(landFitOf(large)?.w ? { maxWidth: landFitOf(large).w, marginLeft: 'auto', marginRight: 'auto' } : {}) }} ref={(el) => { landGridRefs.current[large ? 'l' : 'n'] = el; }}>
         {whoCells.map((c, j) => (
           <button key={'who' + j} onClick={() => frameTap(c.label, c.image)}
             className="relative rounded-2xl border-[3px] bg-white flex flex-col p-1.5 pt-2.5 aspect-square items-center justify-center overflow-hidden transition active:scale-95"
