@@ -6875,14 +6875,17 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
                 <span className={`font-bold text-center break-keep ${large ? 'text-2xl' : 'text-base sm:text-lg'}`} style={{ color: nextFill ? '#2E9E5B' : 'transparent', minHeight: '1.5em' }}>{nextFill ? nextFill.label : '.'}</span>
               </button>
             </div>
+          ) : (mode === 'use' && !img && !page.text) ? (
+            <div /> // 그림도 글도 없는 쪽(예: 크기 비교 판): 위 칸 없이 질문과 보기만
           ) : (
           <button onClick={() => mode === 'edit' ? setPickPage(true) : speakText(hideText ? (qs[0] || '') : page.text)}
             className="rounded-2xl border-2 border-stone-200 bg-white p-2 flex flex-col items-center justify-center gap-2">
             {img
               ? <img src={img} alt={page.text} data-land-scene={large ? 'l' : 'n'} className={`w-full object-contain rounded-xl ${land ? (large ? 'max-h-[30vh]' : 'max-h-[26vh]') : (large ? 'max-h-[48vh]' : 'max-h-72')}`}
                   style={land && landFitOf(large)?.img ? { maxHeight: landFitOf(large).img } : undefined} draggable={false} />
+              : (mode === 'use' && page.text && !hideText) ? null // 그림 없이 글만 있는 쪽(예: 크기 비교 판): 빈 그림 칸 없이 글만 크게
               : <span className="py-12 text-stone-400 text-sm flex flex-col items-center gap-1"><ImageIcon className="w-8 h-8" />{mode === 'edit' ? '눌러서 그림 넣기' : '그림 없음'}</span>}
-            {page.text && !hideText && <span className={`font-bold text-stone-800 text-center ${large ? 'text-2xl sm:text-3xl' : 'text-lg sm:text-xl'}`}>{page.text}</span>}
+            {page.text && !hideText && <span className={`font-bold text-stone-800 text-center ${(!img && mode === 'use') ? (large ? 'text-4xl sm:text-5xl py-3' : 'text-3xl sm:text-4xl py-2') : (large ? 'text-2xl sm:text-3xl' : 'text-lg sm:text-xl')}`}>{page.text}</span>}
           </button>
           )}
           <button onClick={() => setStoryPage(Math.min(pages.length - 1, pIdx + 1))} disabled={pIdx >= pages.length - 1}
@@ -7585,7 +7588,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
           { k: 'feel', name: '😊 기분 · 하는 말', groups: ['아하! 한 판으로 말해요 (아하쌤)', '기분', '어떤 표정일까요 (언어더하기)', '표정', '이럴 때 무슨 말 해야 돼?', '학교에서 뭐라고 말해요', '이렇게 하면 어떤 기분일까요 (이어짐)', '학교생활 대화 (요구하기)', '이거 해도 돼? (연화쌤)', '기분 그림 보고 말하기'] },
           { k: 'verb', name: '🏃 동사', groups: ['만 3세 고빈도 동사', '하고 있어요 · 다 했어요 (이어짐)', '그림 보고 문장 만들기 (이어짐)', '고빈도 동사 사진 (꽁꽁쌤)', '시제를 공부해요 (주아이몰)', '내가 했어요 · 친구에게 해 줬어요 (이어짐)', '세 단어로 말해요 (sunsoo)'] },
           { k: 'story', name: '📖 이야기', groups: ['이야기책', '이야기 순서 맞추기', '반대말 동화', '사계절 동화', '이야기 이해하기 (sunsoo)', '순서를 배워요 (다원쌤)'] },
-          { k: 'think', name: '🧩 생각하기', groups: ['어디에 들어가?', '딱 맞는 짝을 찾아요', '무엇이 필요할까요? (꽁꽁쌤)', '형용사 반의어 (꽁꽁쌤)', '무슨 일이 생길까요 (이어짐)', '필요한 물건 넣어 말하기 (이어짐)', '왜냐하면', '~하려고 말해요', '빠진 부분 찾기', '어디에 있어?', '날씨와 계절', '맞아요 틀려요 몰라요 (다원쌤)', '필수매칭 기초프로그램 (틈새톡톡)', '상자 안에 있어요 (이어짐)', '듣고 생각해요 (띠용쌤)', '같은 종류끼리 모아요 (몽실쌤)', '무엇이 필요할까요? (나무쌤)', '이럴 때 어떻게 해요'] },
+          { k: 'think', name: '🧩 생각하기', groups: ['어디에 들어가?', '딱 맞는 짝을 찾아요', '무엇이 필요할까요? (꽁꽁쌤)', '형용사 반의어 (꽁꽁쌤)', '무슨 일이 생길까요 (이어짐)', '필요한 물건 넣어 말하기 (이어짐)', '왜냐하면', '~하려고 말해요', '빠진 부분 찾기', '어디에 있어?', '날씨와 계절', '맞아요 틀려요 몰라요 (다원쌤)', '필수매칭 기초프로그램 (틈새톡톡)', '상자 안에 있어요 (이어짐)', '듣고 생각해요 (띠용쌤)', '같은 종류끼리 모아요 (몽실쌤)', '무엇이 필요할까요? (나무쌤)', '이럴 때 어떻게 해요', '크기대로 척척 (헤지쌤)', '다르게 행동하면? (이어짐)'] },
         ];
         const listed = builtins.filter(b => !b.unlisted);
         const known = new Set(AREAS.flatMap(a => a.groups));
