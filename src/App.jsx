@@ -7530,7 +7530,6 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
       {renderPracticeSettings()}
       {showPicker && (() => {
         const AREAS = [
-          { k: 'play', name: '🧸 놀이', groups: ['기본 놀이판 (틈새톡톡)', '놀이 AAC (톡톡 붙이고 조물조물)', '톡톡 AAC PLAY (아하쌤)', '엄마 로봇을 움직여요 (이어짐)'] },
           { k: 'life', name: '🏠 생활', groups: ['상황별 포켓 AAC (틈새톡톡)', '생활동화 AAC 거실 (이어짐)', '생활동화 AAC 어린이집 (이어짐)', '나의 하루 · 여아 그림 (이어짐)', '나의 하루 · 여아 실사 (이어짐)', '나의 하루 · 남아 그림 (이어짐)', '나의 하루 · 남아 실사 (이어짐)', '오늘도 스스로 준비해요 (이어짐)', '차근차근 순서놀이 (이어짐)', '생활 표지판', '끝말잇기', '그림을 보고 대답해요 (이어짐)', '그림으로 이어가는 대화 (이어짐)', '함께 하고 싶어? (이어짐)'] },
           { k: 'body', name: '🩹 몸 · 아파요', groups: ['아파요 다쳤어요 (칩판)', '아파요 다쳤어요 (그림 보고 말하기)', '신체 부위 AAC 아파요 (이어짐)', '신체 부위 공부 (다원쌤)', '어디가 아파요 (도치쌤)', '몸 그림 보고 말하기'] },
           { k: 'feel', name: '😊 기분 · 하는 말', groups: ['아하! 한 판으로 말해요 (아하쌤)', '기분', '어떤 표정일까요 (언어더하기)', '표정', '이럴 때 무슨 말 해야 돼?', '학교에서 뭐라고 말해요', '이렇게 하면 어떤 기분일까요 (이어짐)', '학교생활 대화 (요구하기)', '이거 해도 돼? (연화쌤)', '기분 그림 보고 말하기'] },
@@ -7553,7 +7552,7 @@ const SpeakingBoardView = ({ currentUser, library, setLibrary, categories, setCa
         };
         const ownIn = (k) => boards.filter(b => ownAreaOf(b) === k);
         const kidBoards = (id) => ownIn('mine').filter(b => kidOf(b)?.id === id);
-        const areas = [...(ownIn('mine').length ? [{ k: 'mine', name: '🧒 아이 판', groups: null }] : []), ...AREAS.filter(x => ownIn(x.k).length || listed.some(b => x.groups.includes(b.group || '기본 판'))), ...(etc.length || ownIn('etc').length ? [{ k: 'etc', name: '그 밖의 판', groups: etc }] : [])]; // 보이는 판이 없는 칸(예: 놀이)은 숨김
+        const areas = [...(ownIn('mine').length ? [{ k: 'mine', name: '🧒 아이 판', groups: null }] : []), ...AREAS.filter(x => ownIn(x.k).length || listed.some(b => x.groups.includes(b.group || '기본 판'))), ...(etc.length || ownIn('etc').length ? [{ k: 'etc', name: '그 밖의 판', groups: etc }] : [])]; // 보이는 판이 없는 칸은 숨김
         const areaOf = (b) => (b && !b.builtin ? ownAreaOf(b) : (areas.find(a => a.groups && a.groups.includes(b?.group || '기본 판'))?.k || 'etc'));
         const q = pickQ.trim();
         const close = () => setShowPicker(false);
